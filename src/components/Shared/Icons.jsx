@@ -576,6 +576,24 @@ export const Facebook = ({ className, ...rest }) => (
   </svg>
 );
 
+export const InstagramIcon = ({ className = "", ...rest }) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    width="1em"
+    height="1em"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.5}
+    className={`w-full h-auto ${className}`}
+    {...rest}
+  >
+    <rect x={3} y={3} width={18} height={18} rx={5} />
+    <circle cx={12} cy={12} r={4} />
+    <circle cx={17.5} cy={6.5} r={1} fill="currentColor" stroke="none" />
+  </svg>
+);
+
 export const Linkedin = ({ className, ...rest }) => (
   <svg
     xmlns="http://www.w3.org/2000/svg"

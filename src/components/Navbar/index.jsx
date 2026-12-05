@@ -10,7 +10,6 @@ import useThemeSwitcher from '../Hooks/useThemeSwitcher';
 import CustomLink from './CustomLink';
 import CustomMobileLink from './CustomMobileLink';
 import SocialLinks from './SocialLinks';
-import MobileSocialLinks from './MobileSocialLinks';
 import LanguageSwitcher from './LanguageSwitcher';
 
 const Navbar = ({ englishEnabled = false }) => {
@@ -135,7 +134,7 @@ const Navbar = ({ englishEnabled = false }) => {
                     </nav>
                 
                     <nav className="flex items-center justify-center flex-wrap mt-2">
-                        <MobileSocialLinks />
+                        <SocialLinks mobile />
 
                         <span
                             aria-hidden="true"
