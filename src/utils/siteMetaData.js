@@ -6,7 +6,7 @@ const siteMetadata = {
     language: 'es-mx',
     theme: 'system', // system, dark or light
     siteUrl: 'https://ulisessanchez.me',
-    email: 'ulises.sanchez.guzman@outlook.com', 
+    email: 'hi@ulisessanchez.me',
     github: 'https://github.com/UlisesSnz',
     youtube: 'https://www.youtube.com/@ulises-snz',
     linkedin: 'https://www.linkedin.com/in/ulisessanchez',
