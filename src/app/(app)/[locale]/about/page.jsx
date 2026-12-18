@@ -13,6 +13,29 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import fallbackImage from '../../../../../public/images/profile/developer.png';
 
+const DeveloperStatistics = ({ statistics, t, className }) => {
+    const items = [
+        { value: statistics?.programmingLanguagesLearned, label: t('programmingLanguages') },
+        { value: statistics?.completedProjects, label: t('completedProjects') },
+        { value: statistics?.technologiesLearned, label: t('technologies') },
+    ];
+
+    return (
+        <div className={className}>
+            {items.map(({ value, label }) => (
+                <div key={label} className="flex min-w-0 max-w-full flex-col items-end justify-center xl:items-center">
+                    <span className="inline-block text-[clamp(1.5rem,18cqh,4.5rem)] font-bold leading-none xl:text-7xl md:text-6xl sm:text-5xl xs:text-4xl">
+                        <AnimatedNumbers value={value || 0} />+
+                    </span>
+                    <h2 className="break-words text-right text-[clamp(0.75rem,5cqh,1.125rem)] font-medium capitalize leading-snug text-dark/75 dark:text-light/75 xl:text-center xl:text-lg sm:text-base xs:text-sm">
+                        {label}
+                    </h2>
+                </div>
+            ))}
+        </div>
+    );
+};
+
 export async function generateMetadata({ params }) {
     const { locale } = await params;
     return getStaticPageMetadata('about', locale);
@@ -35,59 +58,40 @@ const about = async ({ params }) => {
             <Layout className="pt-16">
                 <AnimatedText text={t('title')} className="mb-16 lg:!text-7xl sm:!text-6xl xs:!text-4xl sm:mb-8" />
                     <>
-                        <div className="grid w-full grid-cols-8 gap-16 sm:gap-8">
-                            <div className="col-span-3 flex flex-col items-start justify-start xl:col-span-4 md:order-2 md:col-span-8">
+                        <div className="flow-root w-full">
+                            {/* Preserve the original five-column width and gap while the biography wraps. */}
+                            <div className="float-right mb-6 ml-16 grid w-[calc(62.5%_-_1.5rem)] grid-cols-5 gap-16 xl:block xl:w-[calc(50%_-_2rem)] md:float-none md:mb-16 md:ml-0 md:w-full sm:mb-8">
+                                <div className="relative col-span-3 rounded-2xl border-2 border-solid border-dark bg-light p-8 dark:border-light dark:bg-dark">
+                                    <div className="absolute top-0 -right-3 -z-10 w-[102%] h-[calc(100%_+_min(3%,1.25rem))] rounded-[2rem] rounded-br-3xl bg-dark dark:bg-light" />
+                                    <Image
+                                        src={profile.profileImage?.image || fallbackImage}
+                                        alt={profile.profileImage?.alt || profile.fullName || ''}
+                                        className="w-full h-auto rounded-2xl"
+                                        priority
+                                        sizes="(max-width: 767px) 100vw, (max-width: 1279px) 50vw, 33vw"
+                                        width={profile.profileImage?.imageWidth || 1200}
+                                        height={profile.profileImage?.imageHeight || 675}
+                                    />
+                                </div>
+                                <DeveloperStatistics
+                                    statistics={profile.developerStatistic}
+                                    t={t}
+                                    className="col-span-2 flex min-h-0 flex-col items-end justify-between [container-type:size] xl:hidden"
+                                />
+                            </div>
+
+                            <div className="[overflow-wrap:anywhere]">
                                 <h2 className="mb-4 text-lg font-bold uppercase text-dark/75 dark:text-light/75">{t('biography')}</h2>
-                                <div className="font-medium">
+                                <div className="font-medium [&>div]:clear-right [&>figure]:clear-right [&_p]:[text-wrap:wrap] md:[&_p]:[text-wrap:balance]">
                                     <PortableText value={profile.fullBiography || []} components={PortableTextComponents} />
                                 </div>
                             </div>
 
-                            <div className="col-span-3 relative h-max rounded-2xl border-2 border-solid
-                                border-dark bg-light p-8 dark:bg-dark dark:border-light xl:col-span-4
-                                md:order-1 md:col-span-8"
-                            >
-                                <div className="absolute top-0 -right-3 -z-10 w-[102%] h-[103%] rounded-[2rem] rounded-br-3xl bg-dark dark:bg-light" />
-                                <Image
-                                    src={profile.profileImage?.image || fallbackImage}
-                                    alt={profile.profileImage?.alt || profile.fullName || ''}
-                                    className="w-full h-auto rounded-2xl"
-                                    priority
-                                    sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                                    width={profile.profileImage?.imageWidth || 1200}
-                                    height={profile.profileImage?.imageHeight || 675}
-                                />
-                            </div>
-
-                            <div className="col-span-2 flex flex-col items-end justify-between xl:col-span-8 xl:flex-row xl:items-center md:order-3">
-                                <div className="flex flex-col items-end justify-center xl:items-center">
-                                    <span className="inline-block text-7xl font-bold md:text-6xl sm:text-5xl xs:text-4xl">
-                                        <AnimatedNumbers value={profile.developerStatistic?.programmingLanguagesLearned || 0} />+
-                                    </span>
-                                    <h2 className="text-lg font-medium capitalize text-dark/75 dark:text-light/75 xl:text-center md:text-lg
-                                        sm:text-base xs:text-sm">
-                                        {t('programmingLanguages')}
-                                    </h2>
-                                </div>
-                                <div className="flex flex-col items-end justify-center xl:items-center">
-                                    <span className="inline-block text-7xl font-bold md:text-6xl sm:text-5xl xs:text-4xl">
-                                        <AnimatedNumbers value={profile.developerStatistic?.completedProjects || 0} />+
-                                    </span>
-                                    <h2 className="text-lg font-medium capitalize text-dark/75 dark:text-light/75 xl:text-center md:text-lg
-                                        sm:text-base xs:text-sm">
-                                        {t('completedProjects')}
-                                    </h2>
-                                </div>
-                                <div className="flex flex-col items-end justify-center xl:items-center">
-                                    <span className="inline-block text-7xl font-bold md:text-6xl sm:text-5xl xs:text-4xl">
-                                        <AnimatedNumbers value={profile.developerStatistic?.technologiesLearned || 0} />+
-                                    </span>
-                                    <h2 className="text-lg font-medium capitalize text-dark/75 dark:text-light/75 xl:text-center md:text-lg
-                                        sm:text-base xs:text-sm">
-                                        {t('technologies')}
-                                    </h2>
-                                </div>
-                            </div>
+                            <DeveloperStatistics
+                                statistics={profile.developerStatistic}
+                                t={t}
+                                className="clear-both hidden items-center justify-between gap-4 pt-16 xl:flex sm:gap-2 sm:pt-8"
+                            />
                         </div>
                         <Skills skills={profile.skills} />
                     </>
