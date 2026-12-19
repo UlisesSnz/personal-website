@@ -39,7 +39,7 @@ const Education = ({ education }) => {
   
   return (
     <div className="my-64 md:my-32">
-      <h2 className="font-bold text-8xl mb-16 w-full text-center md:text-6xl xs:text-4xl">
+      <h2 className="site-title font-bold text-8xl mb-16 w-full text-center md:text-6xl xs:text-4xl">
         {t('education')}
       </h2>
 

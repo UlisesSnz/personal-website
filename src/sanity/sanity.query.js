@@ -151,12 +151,21 @@ export async function getDefaultSeo(locale) {
   return fetchPageContent(PAGE_SEO_QUERY, { pageId: defaultId, defaultId }, { stega: false });
 }
 
+export async function getTitleCapitalization(locale) {
+  const settings = await fetchPageContent(groq`*[_id == "siteSettings"][0]{
+    capitalizeSpanishTitles,
+    capitalizeEnglishTitles
+  }`, {}, { stega: false });
+
+  return (locale === 'en' ? settings?.capitalizeEnglishTitles : settings?.capitalizeSpanishTitles) === true;
+}
+
 export async function getPublishedContentVersion(locale) {
   const documents = await fetchPublished(
     groq`*[
       _type in $types &&
       (
-        _type == "translation.metadata" ||
+        _type in ["translation.metadata", "siteSettings"] ||
         language == $locale ||
         ($locale == "es" && !defined(language))
       )
@@ -171,6 +180,7 @@ export async function getPublishedContentVersion(locale) {
         'profile',
         'project',
         'seoPage',
+        'siteSettings',
         'translation.metadata',
       ],
     }

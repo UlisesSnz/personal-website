@@ -10,7 +10,7 @@ import Footer from '@/components/Footer';
 import siteMetadata from '@/utils/siteMetaData';
 import Script from 'next/script';
 import { Analytics } from "@vercel/analytics/next"
-import { getDefaultSeo, getPublishedContentVersion } from '@/sanity/sanity.query';
+import { getDefaultSeo, getPublishedContentVersion, getTitleCapitalization } from '@/sanity/sanity.query';
 import { SanityLive } from '@/sanity/lib/live';
 import { refreshPublishedContent } from '@/sanity/lib/liveAction';
 import { SanityLiveTabSync } from '@/sanity/lib/SanityLiveTabSync';
@@ -93,12 +93,13 @@ export default async function RootLayout({ children, params }) {
     const localeDefinition = getLocaleDefinition(locale);
     const englishEnabled = isEnglishEnabled();
     const isProduction = process.env.VERCEL_ENV === 'production';
-    const contentVersion = isProduction && !isPreview
-        ? await getPublishedContentVersion(locale)
-        : undefined;
+    const [capitalizeTitles, contentVersion] = await Promise.all([
+        getTitleCapitalization(locale),
+        isProduction && !isPreview ? getPublishedContentVersion(locale) : undefined,
+    ]);
 
     return (
-        <html lang={localeDefinition.regionalLocale} data-scroll-behavior="smooth" suppressHydrationWarning>
+        <html lang={localeDefinition.regionalLocale} data-scroll-behavior="smooth" data-capitalize-titles={capitalizeTitles} suppressHydrationWarning>
             <body className={`${montserrat.variable} font-mont bg-light dark:bg-dark w-full min-h-screen`}>
                 <Script id='theme-switcher' strategy='afterInteractive'>
                     {`

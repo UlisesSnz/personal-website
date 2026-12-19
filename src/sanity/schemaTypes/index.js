@@ -9,7 +9,8 @@ import profile from './profile';
 import project from './project';
 import seo from './seo';
 import seoPage from './seoPage';
+import siteSettings from './siteSettings';
 
 export const schema = {
-  types: [portableTable, portableVideo, seo, seoPage, profile, job, education, project, comment, category, article],
+  types: [portableTable, portableVideo, seo, seoPage, siteSettings, profile, job, education, project, comment, category, article],
 }

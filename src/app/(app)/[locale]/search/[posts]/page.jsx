@@ -155,7 +155,7 @@ export default async function PostsPage({ params, searchParams }) {
             </div>
           </div>
         </div>
-        <h2 className="font-bold text-4xl w-full text-center my-16 mt-32">{t('recent')}</h2>
+        <h2 className="site-title font-bold text-4xl w-full text-center my-16 mt-32">{t('recent')}</h2>
         <ul>
           {recentPosts.map((post) => (
             <ListCard

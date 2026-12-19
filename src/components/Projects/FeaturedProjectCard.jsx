@@ -47,7 +47,7 @@ const FeaturedProjectCard = ({title, slug, summary, img, link, github, categorie
             }
           </div>
           <Link href={`/projects/${slug}`} className="hover:underline underline-offset-2">
-            <h2 className="my-2 w-full text-left text-4xl lg:text-3xl sm:text-2xl font-bold dark:text-light">{title || (locale === 'en' ? 'Untitled draft' : 'Borrador sin título')}</h2>
+            <h2 className="site-title my-2 w-full text-left text-4xl lg:text-3xl sm:text-2xl font-bold dark:text-light">{title || (locale === 'en' ? 'Untitled draft' : 'Borrador sin título')}</h2>
           </Link>
           <p className="my-2 font-medium text-dark dark:text-light sm:text-sm">{summary}</p>
           {(github || link) && (

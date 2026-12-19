@@ -38,9 +38,10 @@ export default defineConfig({
   },
   document: {
     newDocumentOptions: (prev, {creationContext}) => {
-      if (creationContext.type !== 'global') return prev
+      const options = prev.filter((item) => (item.schemaType || item.templateId) !== 'siteSettings')
+      if (creationContext.type !== 'global') return options
 
-      return prev.filter((item) => {
+      return options.filter((item) => {
         const schemaType = item.schemaType || item.templateId
 
         if (!TRANSLATED_SCHEMA_TYPES.includes(schemaType)) return true
@@ -49,7 +50,7 @@ export default defineConfig({
         return item.parameters?.language === 'es' || item.templateId?.endsWith('-es')
       })
     },
-    actions: (actions, context) => context.schemaType === 'seoPage'
+    actions: (actions, context) => ['seoPage', 'siteSettings'].includes(context.schemaType)
       ? actions.filter((action) => action.action !== 'duplicate')
       : actions,
   },

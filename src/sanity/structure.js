@@ -1,3 +1,4 @@
+import { CogIcon } from '@sanity/icons';
 import { LOCALE_DEFINITIONS } from '../i18n/config';
 import { getSeoDocumentId, SEO_PAGE_DEFINITIONS } from './seoPages';
 
@@ -61,6 +62,17 @@ export const structure = (S) =>
     .title('Contenido')
     .items([
       S.listItem()
+        .id('siteSettings')
+        .title('Configuración')
+        .icon(CogIcon)
+        .child(
+          S.document()
+            .schemaType('siteSettings')
+            .documentId('siteSettings')
+            .title('Configuración')
+        ),
+      S.divider(),
+      S.listItem()
         .id('seo')
         .title('SEO')
         .child(
@@ -78,6 +90,6 @@ export const structure = (S) =>
       createProfileItem(S),
       S.divider(),
       ...S.documentTypeListItems().filter(
-        (item) => !['seoPage', 'profile', 'translation.metadata'].includes(item.getId())
+        (item) => !['siteSettings', 'seoPage', 'profile', 'translation.metadata'].includes(item.getId())
       ),
     ]);

@@ -55,7 +55,7 @@ const PostCard = ({title, summary, categories, img, link, github }) => {
             }
           </div>
           <Link href={link} className="hover:underline underline-offset-2">
-            <h2 className="my-2 w-full text-left text-3xl font-bold lg:text-2xl">{title || (locale === 'en' ? 'Untitled draft' : 'Borrador sin título')}</h2>
+            <h2 className="site-title my-2 w-full text-left text-3xl font-bold lg:text-2xl">{title || (locale === 'en' ? 'Untitled draft' : 'Borrador sin título')}</h2>
           </Link>
           <p className="my-2 font-medium text-dark dark:text-light sm:text-sm">{summary}</p>
           <div className="w-full mt-2 flex items-center justify-between">

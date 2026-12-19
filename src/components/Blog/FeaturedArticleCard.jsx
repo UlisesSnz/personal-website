@@ -40,7 +40,7 @@ const FeaturedArticleCard = ({img, title, categories, summary, link, date}) => {
           <span className="text-primary font-semibold dark:text-primaryDark">{format.dateTime(new Date(`${date}T00:00:00Z`), 'contentDate')}</span>
         </div>}
         <Link href={link}>
-          <h2 className="capitalize text-2xl font-bold my-2 mt-2 hover:underline xs:text-lg ">{title || (locale === 'en' ? 'Untitled draft' : 'Borrador sin título')}</h2>
+          <h2 className="site-title text-2xl font-bold my-2 mt-2 hover:underline xs:text-lg ">{title || (locale === 'en' ? 'Untitled draft' : 'Borrador sin título')}</h2>
         </Link>
         <p className="text-sm mb-2">{summary}</p>
           <div className="flex flex-wrap gap-x-2 gap-y-0">

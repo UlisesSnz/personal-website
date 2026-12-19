@@ -30,6 +30,9 @@ const aboutLocations = defineLocations({
 
 export const resolve = {
   locations: {
+    siteSettings: defineLocations({
+      locations: [location('Inicio · Español', '/es'), location('Inicio · Inglés', '/en')],
+    }),
     article: detailLocations('blog', 'Artículo'),
     project: detailLocations('projects', 'Proyecto'),
     category: detailLocations('search', 'Categoría'),

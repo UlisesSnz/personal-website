@@ -6,7 +6,7 @@ const Skills = ({ skills }) => {
   const t = useTranslations('About');
   return (
     <>
-      <h2 className="font-bold text-8xl md:text-6xl xs:text-4xl mt-64 mb-16 md:mt-32 w-full text-center">
+      <h2 className="site-title font-bold text-8xl md:text-6xl xs:text-4xl mt-64 mb-16 md:mt-32 w-full text-center">
         {t('skills')}
       </h2>
       <ul className="flex flex-wrap mt-8 justify-center">

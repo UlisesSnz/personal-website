@@ -32,7 +32,7 @@ const MovingImg = ({ title, img, link }) => {
         onMouseMove={handleMouse}
         onMouseLeave={handleMouseLeave}
       >
-        <h2 className="capitalize text-xl font-semibold hover:underline">{title || (locale === 'en' ? 'Untitled draft' : 'Borrador sin título')}</h2>
+        <h2 className="site-title text-xl font-semibold hover:underline">{title || (locale === 'en' ? 'Untitled draft' : 'Borrador sin título')}</h2>
         <FramerImage
           style={{ x:x, y:y }}
           initial={{ opacity: 0 }}
