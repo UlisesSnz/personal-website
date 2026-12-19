@@ -65,7 +65,7 @@
   },
   "Search": {
     "categories": "Categorías",
-    "recent": "Código e Ideas Recientes"
+    "recent": "Código e ideas recientes"
   },
   "Filters": {
     "all": "Todas",
@@ -145,9 +145,9 @@
     "newTab": "se abre en una pestaña nueva"
   },
   "Footer": {
-    "rights": "Derechos Reservados.",
-    "built": "Construido Con",
-    "about": "Sobre Mí"
+    "rights": "Derechos reservados.",
+    "built": "Construido con",
+    "about": "Sobre mí"
   },
   "NotFound": {
     "title": "Página no encontrada",

@@ -1,12 +1,11 @@
 import Image from 'next/image';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
-import { toPlainText } from 'next-sanity';
-import slugify from 'slugify';
 import PortableTextCodeBlock from './PortableTextCodeBlock';
 import PortableVideo from './PortableVideo';
 import siteMetadata from '@/utils/siteMetaData';
 import { stegaClean } from 'next-sanity';
+import { getHeadingAnchor } from '@/utils/headingAnchor';
 
 const tableAlignmentClassMap = {
   left: 'text-left',
@@ -178,7 +177,7 @@ const PortableTextComponents = {
 
   block: {
     h2: ({ children, value }) => {
-      const slug = slugify(stegaClean(toPlainText(value)), { lower: true });
+      const slug = getHeadingAnchor(value);
       return (
         <h2 id={slug} className="mt-14 mb-6 scroll-mt-4 font-bold text-4xl sm:mt-10 sm:mb-5 sm:text-2xl xs:text-xl first:mt-0">
           {children}
@@ -186,7 +185,7 @@ const PortableTextComponents = {
       );
     },
     h3: ({ children, value }) => {
-      const slug = slugify(stegaClean(toPlainText(value)), { lower: true });
+      const slug = getHeadingAnchor(value);
       return (
         <h3 id={slug} className="mt-10 mb-4 scroll-mt-4 font-bold text-2xl sm:mt-8 sm:mb-3 sm:text-xl xs:text-lg first:mt-0">
           {children}

@@ -65,7 +65,7 @@
   },
   "Search": {
     "categories": "Categories",
-    "recent": "Recent Code and Ideas"
+    "recent": "Recent code and ideas"
   },
   "Filters": {
     "all": "All",
@@ -147,7 +147,7 @@
   "Footer": {
     "rights": "All rights reserved.",
     "built": "Built with",
-    "about": "About Me"
+    "about": "About me"
   },
   "NotFound": {
     "title": "Page not found",

@@ -1,6 +1,6 @@
-import slugify from 'slugify';
 import { useTranslations } from 'next-intl';
 import { stegaClean } from 'next-sanity';
+import { getHeadingAnchor } from '@/utils/headingAnchor';
 
 const nestHeadings = (blocks) => {
     const treeNodes = [];
@@ -14,7 +14,7 @@ const nestHeadings = (blocks) => {
         const text = block.children.map(child => stegaClean(child.text || '')).join(' ') || 'Intitulado';
 
         const treeNode = {
-            slug: slugify(text, { lower:true }),
+            slug: getHeadingAnchor(block),
             text,
             level,
             children: [],
