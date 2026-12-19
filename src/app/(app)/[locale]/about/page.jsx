@@ -80,7 +80,7 @@ const about = async ({ params }) => {
                                 />
                             </div>
 
-                            <div className="[overflow-wrap:anywhere]">
+                            <div className="w-[calc(75%_-_1rem)] [overflow-wrap:anywhere] xl:w-full">
                                 <h2 className="mb-4 text-lg font-bold uppercase text-dark/75 dark:text-light/75">{t('biography')}</h2>
                                 <div className="font-medium [&>div]:clear-right [&>figure]:clear-right [&_p]:[text-wrap:wrap] md:[&_p]:[text-wrap:balance]">
                                     <PortableText value={profile.fullBiography || []} components={PortableTextComponents} />
