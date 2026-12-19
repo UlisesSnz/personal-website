@@ -38,7 +38,7 @@ const FeaturedProjectCard = ({title, slug, summary, img, link, github, categorie
                 <Link
                   key={categy.slug}
                   href={`/search/${categy.slug}`}
-                  className="hover:underline underline-offset-2 capitalize text-primary font-medium text-xl dark:text-primaryDark xs:text-base">
+                  className="hover:underline underline-offset-2 text-primary font-medium text-xl dark:text-primaryDark xs:text-base">
                   <span>
                     #{categy.name}
                   </span>

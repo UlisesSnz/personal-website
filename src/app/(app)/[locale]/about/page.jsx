@@ -27,7 +27,7 @@ const DeveloperStatistics = ({ statistics, t, className }) => {
                     <span className="inline-block text-[clamp(1.5rem,18cqh,4.5rem)] font-bold leading-none xl:text-7xl md:text-6xl sm:text-5xl xs:text-4xl">
                         <AnimatedNumbers value={value || 0} />+
                     </span>
-                    <h2 className="break-words text-right text-[clamp(0.75rem,5cqh,1.125rem)] font-medium capitalize leading-snug text-dark/75 dark:text-light/75 xl:text-center xl:text-lg sm:text-base xs:text-sm">
+                    <h2 className="break-words text-right text-[clamp(0.75rem,5cqh,1.125rem)] font-medium leading-snug text-dark/75 dark:text-light/75 xl:text-center xl:text-lg sm:text-base xs:text-sm">
                         {label}
                     </h2>
                 </div>

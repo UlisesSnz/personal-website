@@ -49,7 +49,7 @@ const FeaturedArticleCard = ({img, title, categories, summary, link, date}) => {
               <Link
                 key={categy.slug}
                 href={`/search/${categy.slug}`}
-                className="hover:underline underline-offset-2 capitalize text-primary font-semibold dark:text-primaryDark text-sm">
+                className="hover:underline underline-offset-2 text-primary font-semibold dark:text-primaryDark text-sm">
                 <span>
                   #{categy.name}
                 </span>

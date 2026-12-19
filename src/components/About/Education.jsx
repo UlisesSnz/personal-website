@@ -14,10 +14,10 @@ const Details = ({ type, time, place, info, certificate }) => {
       <Lilcon reference={ref} />
 
       <motion.div initial={{ y:50 }} whileInView={{ y:0 }} transition={{ duration:0.5, type:"spring", }}>
-        <h3 className="capitalize font-bold text-2xl sm:text-xl xs:text-lg">
+        <h3 className="font-bold text-2xl sm:text-xl xs:text-lg">
           {type}
         </h3>
-        <span className="capitalize font-medium text-dark/75 dark:text-light/75 xs:text-sm">
+        <span className="font-medium text-dark/75 dark:text-light/75 xs:text-sm">
           {time} | {place} {certificate ? <a href={certificate} target='_blank'>| <span className='underline underline-offset-2'>{t('certificate')}</span></a> : ''}
         </span>
         <p className="font-medium w-full md:text-sm">

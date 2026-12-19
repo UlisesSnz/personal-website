@@ -46,7 +46,7 @@ const PostCard = ({title, summary, categories, img, link, github }) => {
                 <Link
                   key={categy.slug}
                   href={`/search/${categy.slug}`}
-                  className="hover:underline underline-offset-2 capitalize text-primary font-medium dark:text-primaryDark text-base md:text-sm">
+                  className="hover:underline underline-offset-2 text-primary font-medium dark:text-primaryDark text-base md:text-sm">
                   <span>
                     #{categy.name}
                   </span>

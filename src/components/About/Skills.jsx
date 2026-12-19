@@ -18,7 +18,7 @@ const Skills = ({ skills }) => {
               whileInView={{ opacity:1, y:0, transition:{duration:0.5, ease:"easeInOut"} }}
               whileHover={{ scale:1.05, transition: { duration:0.2, ease:"easeOut" } }}
               viewport={{ once:true }}
-              className="font-semibold inline-block capitalize text-2xl xs:text-base sm:text-lg md:text-xl xs:py-2
+              className="font-semibold inline-block text-2xl xs:text-base sm:text-lg md:text-xl xs:py-2
               sm:py-3 lg:py-4 py-5 xs:px-4 sm:px-6 lg:px-8 px-12 border-2 border-solid border-dark dark:border-light
               rounded xs:mr-3 xs:mb-3 md:mr-4 md:mb-4 mr-6 mb-6 cursor-pointer dark:font-normal"
             >

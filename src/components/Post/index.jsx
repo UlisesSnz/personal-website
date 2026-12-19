@@ -65,7 +65,7 @@ const Post = ({
                             triggerClassName="ml-6 sm:ml-2 sm:mb-2"
                         />}
                     </div>
-                    <div className="text-md mt-6 mb-8 w-full text-center font-medium capitalize text-placeholder text-dark/75 dark:text-light/75 sm:mt-4 sm:mb-6 sm:text-sm sm:leading-snug">
+                    <div className="text-md mt-6 mb-8 w-full text-center font-medium text-placeholder text-dark/75 dark:text-light/75 sm:mt-4 sm:mb-6 sm:text-sm sm:leading-snug">
                         {categories && categories.length > 0 && (
                             <span className="flex flex-wrap justify-center gap-2">
                                 {t('Post.categories')}
@@ -73,7 +73,7 @@ const Post = ({
                                     <Link
                                         key={category.slug}
                                         href={`/search/${category.slug}`}
-                                        className="font-semibold capitalize text-primary dark:text-primaryDark underline underline-offset-2"
+                                        className="font-semibold text-primary dark:text-primaryDark underline underline-offset-2"
                                     >
                                         #{category.name}
                                     </Link>
