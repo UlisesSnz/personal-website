@@ -119,7 +119,7 @@ export async function getStaticPageMetadata(pageKey, locale) {
 
 export function buildTranslatedPathnames(translations, basePath) {
   return Object.fromEntries(
-    (translations || []).map(({ language, slug }) => [
+    (translations || []).filter(translation => translation?.language && translation?.slug).map(({ language, slug }) => [
       language,
       slug ? `${basePath}/${slug}` : null,
     ])

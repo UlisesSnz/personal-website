@@ -18,6 +18,8 @@ import {schema} from './src/sanity/schemaTypes'
 import {structure} from './src/sanity/structure'
 import {LOCALE_DEFINITIONS, TRANSLATED_SCHEMA_TYPES} from './src/i18n/config'
 import {resolve} from './src/sanity/presentation'
+import {SmartDeleteAction} from './src/sanity/components/SmartDeleteAction'
+import {SMART_DELETE_TYPES} from './src/sanity/smartDelete.mjs'
 
 export default defineConfig({
   basePath: '/studio',
@@ -50,9 +52,15 @@ export default defineConfig({
         return item.parameters?.language === 'es' || item.templateId?.endsWith('-es')
       })
     },
-    actions: (actions, context) => ['seoPage', 'siteSettings'].includes(context.schemaType)
-      ? actions.filter((action) => action.action !== 'duplicate')
-      : actions,
+    actions: (actions, context) => {
+      if (['seoPage', 'siteSettings'].includes(context.schemaType)) {
+        return actions.filter((action) => action.action !== 'duplicate')
+      }
+      if (SMART_DELETE_TYPES.includes(context.schemaType) && !context.releaseId && !['version', 'revision', 'scheduled-draft'].includes(context.versionType)) {
+        return actions.map((action) => action.action === 'delete' ? SmartDeleteAction : action)
+      }
+      return actions
+    },
   },
   plugins: [
     documentInternationalization({
