@@ -105,18 +105,18 @@ const profile = {
                     icon: ChartUpwardIcon,
                     fields: [
                         defineField({
-                            name: "value",
-                            title: "Number",
-                            type: "number",
-                            validation: (Rule) => Rule.required().min(0).integer(),
-                        }),
-                        defineField({
                             name: "label",
                             title: "Label",
                             type: "string",
                             validation: (Rule) => Rule.required().custom((value) =>
                                 value?.trim() ? true : "Enter a label."
                             ),
+                        }),
+                        defineField({
+                            name: "value",
+                            title: "Number",
+                            type: "number",
+                            validation: (Rule) => Rule.required().min(0).integer(),
                         }),
                     ],
                     preview: {
