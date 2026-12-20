@@ -1,5 +1,5 @@
 import { defineArrayMember, defineField } from 'sanity';
-import { ChartUpwardIcon } from '@sanity/icons';
+import { ChartUpwardIcon, TagIcon } from '@sanity/icons';
 import FlatCheckboxInput from '../components/FlatCheckboxInput';
 import { getDeveloperStatisticSuffix } from '../developerStatistics.mjs';
 import { languageField, localizedPreview } from './localization';
@@ -139,14 +139,65 @@ const profile = {
                 }),
             ],
         }),
-        {
+        defineField({
             name: "skills",
             title: "Skills",
             type: "array",
-            description: "Add a list of skills",
+            deprecated: { reason: "Use Skill Categories to manage skills on the About page." },
+            hidden: true,
+            readOnly: true,
             fieldset: "about",
-            of: [{ type: "string" }],
-        },
+            of: [defineArrayMember({ type: "string" })],
+        }),
+        defineField({
+            name: "skillSections",
+            title: "Skill Categories",
+            type: "array",
+            description: "Add, edit or reorder categories of skills shown on the About page in this profile's language.",
+            fieldset: "about",
+            of: [
+                defineArrayMember({
+                    name: "skillSection",
+                    title: "Skill Category",
+                    type: "object",
+                    icon: TagIcon,
+                    fields: [
+                        defineField({
+                            name: "title",
+                            title: "Title",
+                            type: "string",
+                            validation: (Rule) => Rule.required().custom((value) =>
+                                value?.trim() ? true : "Enter a category title."
+                            ),
+                        }),
+                        defineField({
+                            name: "skills",
+                            title: "Skills",
+                            type: "array",
+                            of: [
+                                defineArrayMember({
+                                    type: "string",
+                                    validation: (Rule) => Rule.required().custom((value) =>
+                                        value?.trim() ? true : "Enter a skill."
+                                    ),
+                                }),
+                            ],
+                            validation: (Rule) => Rule.required().min(1),
+                        }),
+                    ],
+                    preview: {
+                        select: { title: "title", skills: "skills" },
+                        prepare: ({ title, skills }) => {
+                            const count = skills?.length ?? 0;
+                            return {
+                                title: title || "Untitled category",
+                                subtitle: `${count} ${count === 1 ? "skill" : "skills"}`,
+                            };
+                        },
+                    },
+                }),
+            ],
+        }),
     ],
     preview: {
         select: { title: 'fullName', subtitle: 'headline', language: 'language' },

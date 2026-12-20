@@ -233,7 +233,11 @@ export async function getProfile(locale) {
       },
       fullBiography,
       developerStatistic,
-      skills
+      skillSections[]{
+        _key,
+        title,
+        skills
+      }
     }`,
     { locale }
   );

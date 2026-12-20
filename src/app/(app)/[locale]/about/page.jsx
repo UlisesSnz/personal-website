@@ -93,7 +93,7 @@ const about = async ({ params }) => {
                                 />
                             )}
                         </div>
-                        <Skills skills={profile.skills} />
+                        <Skills sections={profile.skillSections} />
                     </>
                 <Experience job={job} />
                 <Education education={education} />
