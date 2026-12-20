@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint .",
     "i18n:migrate": "node scripts/i18n/migrate.mjs",
-    "i18n:audit": "node scripts/i18n/audit.mjs"
+    "i18n:audit": "node scripts/i18n/audit.mjs",
+    "sanity:migrate-developer-statistics": "node scripts/migrate-developer-statistics.mjs"
   },
   "dependencies": {
     "@emailjs/browser": "^4.4.1",

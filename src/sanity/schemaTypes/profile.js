@@ -1,4 +1,5 @@
-import { defineField } from 'sanity';
+import { defineArrayMember, defineField } from 'sanity';
+import { ChartUpwardIcon } from '@sanity/icons';
 import { languageField, localizedPreview } from './localization';
 
 const profile = {
@@ -90,41 +91,44 @@ const profile = {
                 },
             ],
         },
-        {
+        defineField({
             name: "developerStatistic",
-            title: "Developer Statistic",
-            type: "object",
-            description: "Add your developer statistics",
+            title: "Developer Statistics",
+            type: "array",
+            description: "Add, edit or reorder the statistics shown on the About page in this profile's language.",
             fieldset: "about",
-            fields: [
-                {
-                    name: "technologiesLearned",
-                    title: "Technologies Learned",
-                    type: "number",
-                    initialValue: 0,
-                    validation: (Rule) => Rule.required().min(1).max(100),
-                },
-                {
-                    name: "completedProjects",
-                    title: "Completed Projects",
-                    type: "number",
-                    initialValue: 0,
-                    validation: (Rule) => Rule.required().min(1).max(100),
-                },
-                {
-                    name: "programmingLanguagesLearned",
-                    title: "Programming Languages Learned",
-                    type: "number",
-                    initialValue: 0,
-                    validation: (Rule) => Rule.required().min(1).max(100),
-                },
+            of: [
+                defineArrayMember({
+                    name: "developerStatisticItem",
+                    title: "Statistic",
+                    type: "object",
+                    icon: ChartUpwardIcon,
+                    fields: [
+                        defineField({
+                            name: "value",
+                            title: "Number",
+                            type: "number",
+                            validation: (Rule) => Rule.required().min(0).integer(),
+                        }),
+                        defineField({
+                            name: "label",
+                            title: "Label",
+                            type: "string",
+                            validation: (Rule) => Rule.required().custom((value) =>
+                                value?.trim() ? true : "Enter a label."
+                            ),
+                        }),
+                    ],
+                    preview: {
+                        select: { title: "label", value: "value" },
+                        prepare: ({ title, value }) => ({
+                            title: title || "Untitled statistic",
+                            subtitle: value == null ? "Enter a number" : `${value}+`,
+                        }),
+                    },
+                }),
             ],
-            options: {
-                collapsed: false,
-                collapsible: true,
-                columns: 2,
-            },
-        },
+        }),
         {
             name: "skills",
             title: "Skills",
