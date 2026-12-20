@@ -1,5 +1,7 @@
 import { defineArrayMember, defineField } from 'sanity';
 import { ChartUpwardIcon } from '@sanity/icons';
+import FlatCheckboxInput from '../components/FlatCheckboxInput';
+import { getDeveloperStatisticSuffix } from '../developerStatistics.mjs';
 import { languageField, localizedPreview } from './localization';
 
 const profile = {
@@ -118,12 +120,20 @@ const profile = {
                             type: "number",
                             validation: (Rule) => Rule.required().min(0).integer(),
                         }),
+                        defineField({
+                            name: "hidePlusSign",
+                            title: "Hide plus sign (+)",
+                            type: "boolean",
+                            initialValue: false,
+                            options: { layout: "checkbox" },
+                            components: { input: FlatCheckboxInput },
+                        }),
                     ],
                     preview: {
-                        select: { title: "label", value: "value" },
-                        prepare: ({ title, value }) => ({
+                        select: { title: "label", value: "value", hidePlusSign: "hidePlusSign" },
+                        prepare: ({ title, value, hidePlusSign }) => ({
                             title: title || "Untitled statistic",
-                            subtitle: value == null ? "Enter a number" : `${value}+`,
+                            subtitle: value == null ? "Enter a number" : `${value}${getDeveloperStatisticSuffix(hidePlusSign)}`,
                         }),
                     },
                 }),

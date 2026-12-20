@@ -12,15 +12,15 @@ import { getStaticPageMetadata } from '@/utils/seoMetadata';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import fallbackImage from '../../../../../public/images/profile/developer.png';
-import { getDeveloperStatistics } from '@/sanity/developerStatistics.mjs';
+import { getDeveloperStatistics, getDeveloperStatisticSuffix } from '@/sanity/developerStatistics.mjs';
 
 const DeveloperStatistics = ({ items, className, besidePhoto = false }) => {
     return (
         <div className={className}>
-            {items.map(({ _key, value, label }) => (
+            {items.map(({ _key, value, label, hidePlusSign }) => (
                 <div key={_key} className={`flex min-w-0 max-w-full flex-col justify-center ${besidePhoto ? 'items-end' : 'items-center'}`}>
                     <span className={`inline-block font-bold leading-none ${besidePhoto ? 'text-[clamp(1.5rem,30cqw,4.5rem)]' : 'text-7xl md:text-6xl sm:text-5xl xs:text-4xl'}`}>
-                        <AnimatedNumbers value={value ?? 0} />+
+                        <AnimatedNumbers value={value ?? 0} />{getDeveloperStatisticSuffix(hidePlusSign)}
                     </span>
                     <h2 className={`max-w-full [overflow-wrap:anywhere] font-medium leading-snug text-dark/75 dark:text-light/75 ${besidePhoto ? 'text-right text-[clamp(0.75rem,8cqw,1.125rem)]' : 'text-center text-lg sm:text-base xs:text-sm'}`}>
                         {label}

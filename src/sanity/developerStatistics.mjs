@@ -4,6 +4,10 @@ const LEGACY_STATISTICS = [
     { key: 'technologiesLearned', label: 'technologies' },
 ];
 
+export function getDeveloperStatisticSuffix(hidePlusSign) {
+    return hidePlusSign === true ? '' : '+';
+}
+
 export function getDeveloperStatistics(statistics, translate) {
     if (Array.isArray(statistics)) return statistics;
     if (!statistics || typeof statistics !== 'object') return [];
