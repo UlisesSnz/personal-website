@@ -40,7 +40,7 @@ const Skills = ({ sections }) => {
 
   return (
     <section aria-labelledby="skills-heading" className="mt-64 md:mt-32">
-      <h2 id="skills-heading" className={`site-title font-bold text-8xl md:text-6xl xs:text-4xl w-full text-center [overflow-wrap:anywhere] ${singleCategory ? 'mb-16' : 'mb-12 md:mb-8'}`}>
+      <h2 id="skills-heading" className={`site-title font-bold text-8xl md:text-6xl xs:text-4xl w-full text-center [overflow-wrap:anywhere] ${singleCategory ? 'mb-16' : 'mb-16 md:mb-12'}`}>
         {singleCategory ? categories[0].title : t('skills')}
       </h2>
 
