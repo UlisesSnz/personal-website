@@ -3,6 +3,7 @@ import { useRef } from 'react';
 import { motion, useScroll } from 'framer-motion';
 import Lilcon from './Lilcon';
 import { useTranslations } from 'next-intl';
+import { formatYearRange } from '@/utils/formatYearRange';
 
 const Details = ({ position, company, companyLink, time, address, work }) => {
   const ref = useRef(null)
@@ -62,11 +63,7 @@ const Experience = ({ job }) => {
               position={data.jobTitle}
               company={data.name}
               companyLink={data.url}
-              time={
-                data.years?.endYear
-                  ? `${data.years.startYear}-${data.years.endYear}`
-                  : data.years?.startYear ? `${data.years.startYear}-${t('present')}` : ''
-              }
+              time={formatYearRange(data.years, t('present'))}
               address={data.location}
               work={data.description}
             />

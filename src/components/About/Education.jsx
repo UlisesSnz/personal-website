@@ -3,6 +3,7 @@ import { useRef } from 'react';
 import Lilcon from './Lilcon';
 import { motion, useScroll } from 'framer-motion';
 import { useTranslations } from 'next-intl';
+import { formatYearRange } from '@/utils/formatYearRange';
 
 const Details = ({ type, time, place, info, certificate }) => {
   const t = useTranslations('About');
@@ -56,10 +57,7 @@ const Education = ({ education }) => {
             <Details
               key={data._id}
               type={data.name}
-              time={data.years?.endYear
-                ? `${data.years.startYear}-${data.years.endYear}`
-                : `${data.years?.startYear || ''}`
-              }
+              time={formatYearRange(data.years, t('present'))}
               place={data.studyCenter}
               info={data.description}
               certificate={data.certificateURL}
