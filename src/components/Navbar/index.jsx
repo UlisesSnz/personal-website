@@ -67,7 +67,7 @@ const Navbar = ({ englishEnabled = false }) => {
 
     return (
         <header
-            className="w-full px-32 py-8 font-medium flex items-center justify-between dark:text-light z-10 lg:px-16 md:px-12 sm:px-8"
+            className="w-full px-32 py-8 font-medium flex items-center justify-between dark:text-light z-10 xl:px-16 md:px-12 sm:px-8"
         >
             <div className="mr-10 md:mr-0">
                 <Logo />
@@ -77,7 +77,8 @@ const Navbar = ({ englishEnabled = false }) => {
                     <CustomLink href="/" title={t('home')} className="mr-4" />
                     <CustomLink href="/contact" title={t('contact')} className="mx-4" />
                     <CustomLink href="/projects" title={t('projects')} className="mx-4" />
-                    <CustomLink href="/blog" title={t('blog')} className="ml-4" />
+                    <CustomLink href="/blog" title={t('blog')} className="mx-4" />
+                    <CustomLink href="/about" title={t('about')} className="ml-4" />
                 </nav>
             
                 <nav className="flex items-center justify-center flex-wrap">
@@ -131,6 +132,7 @@ const Navbar = ({ englishEnabled = false }) => {
                         <CustomMobileLink href="/contact" title={t('contact')} toggle={handleClick} />
                         <CustomMobileLink href="/projects" title={t('projects')} toggle={handleClick} />
                         <CustomMobileLink href="/blog" title={t('blog')} toggle={handleClick} />
+                        <CustomMobileLink href="/about" title={t('about')} toggle={handleClick} />
                     </nav>
                 
                     <nav className="flex items-center justify-center flex-wrap mt-2">
