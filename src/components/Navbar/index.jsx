@@ -11,6 +11,7 @@ import CustomLink from './CustomLink';
 import CustomMobileLink from './CustomMobileLink';
 import SocialLinks from './SocialLinks';
 import LanguageSwitcher from './LanguageSwitcher';
+import NavbarCanary from './NavbarCanary';
 
 const Navbar = ({ englishEnabled = false }) => {
     const t = useTranslations('Navigation');
@@ -67,13 +68,13 @@ const Navbar = ({ englishEnabled = false }) => {
 
     return (
         <header
-            className="w-full px-32 py-8 font-medium flex items-center justify-between dark:text-light z-10 xl:px-16 md:px-12 sm:px-8"
+            className="w-full px-32 py-8 font-medium flex items-center justify-between dark:text-light z-10 xl:px-12 lg:px-16 md:px-12 sm:px-8"
         >
             <div className="mr-10 md:mr-0">
                 <Logo />
             </div>
             <div className="w-full flex justify-between items-center lg:hidden">
-                <nav>
+                <nav className="xl:whitespace-nowrap xl:[&>a]:mx-2">
                     <CustomLink href="/" title={t('home')} className="mr-4" />
                     <CustomLink href="/contact" title={t('contact')} className="mx-4" />
                     <CustomLink href="/projects" title={t('projects')} className="mx-4" />
@@ -112,11 +113,14 @@ const Navbar = ({ englishEnabled = false }) => {
                 </nav>
             </div>
 
-            <button className="flex-col justify-center items-center hidden lg:flex mt-0" onClick={handleClick} aria-label={isOpen ? t('closeMenu') : t('openMenu')}>
-                <span className={`bg-dark dark:bg-light block transition-all duration-300 ease-out h-0.5 w-6 rounded-sm ${isOpen ? 'rotate-45 translate-y-1' : '-translate-y-0.5'}`}></span>
-                <span className={`bg-dark dark:bg-light block transition-all duration-300 ease-out h-0.5 w-6 rounded-sm my-0.5 ${isOpen ? 'opacity-0' : 'opacity-100'}`}></span>
-                <span className={`bg-dark dark:bg-light block transition-all duration-300 ease-out h-0.5 w-6 rounded-sm ${isOpen ? '-rotate-45 -translate-y-1' : 'translate-y-0.5'}`}></span>
-            </button>
+            <div className="ml-6 flex shrink-0 items-center gap-4 lg:ml-0">
+                <NavbarCanary />
+                <button className="hidden flex-col items-center justify-center lg:flex" onClick={handleClick} aria-label={isOpen ? t('closeMenu') : t('openMenu')}>
+                    <span className={`bg-dark dark:bg-light block transition-all duration-300 ease-out h-0.5 w-6 rounded-sm ${isOpen ? 'rotate-45 translate-y-1' : '-translate-y-0.5'}`}></span>
+                    <span className={`bg-dark dark:bg-light block transition-all duration-300 ease-out h-0.5 w-6 rounded-sm my-0.5 ${isOpen ? 'opacity-0' : 'opacity-100'}`}></span>
+                    <span className={`bg-dark dark:bg-light block transition-all duration-300 ease-out h-0.5 w-6 rounded-sm ${isOpen ? '-rotate-45 -translate-y-1' : 'translate-y-0.5'}`}></span>
+                </button>
+            </div>
 
             {
                 isOpen ?

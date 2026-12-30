@@ -26,14 +26,17 @@ const CanarySprite = ({
   action = "idle",
   alt = "Canary",
   className = "",
+  loading = "eager",
+  preloadAllActions = true,
   reducedMotion = false,
   size = DEFAULT_CANARY_SIZE,
 }) => {
   const normalizedAction = normalizeCanaryAction(action);
   const config = getCanaryActionConfig(normalizedAction);
+  const actionFrames = canaryFrames.filter((frame) => frame.action === normalizedAction);
+  const mountedFrames = preloadAllActions ? canaryFrames : actionFrames;
   const [loadedFrames, setLoadedFrames] = useState(() => new Set());
-  const isActionReady = canaryFrames
-    .filter((frame) => frame.action === normalizedAction)
+  const isActionReady = actionFrames
     .every((frame) => loadedFrames.has(frame.src));
   const [frameState, setFrameState] = useState({
     action: normalizedAction,
@@ -42,10 +45,11 @@ const CanarySprite = ({
   const frameIndex =
     frameState.action === normalizedAction ? frameState.frameIndex : 0;
   const lastFrameSrc = getCanaryFrameSrc(frameState.action, frameState.frameIndex);
-  const fallbackFrame = loadedFrames.has(lastFrameSrc)
+  const fallbackFrame = (preloadAllActions || frameState.action === normalizedAction)
+    && loadedFrames.has(lastFrameSrc)
     ? frameState
-    : canaryFrames.find((frame) => loadedFrames.has(frame.src)) || {
-        action: "idle",
+    : mountedFrames.find((frame) => loadedFrames.has(frame.src)) || {
+        action: preloadAllActions ? "idle" : normalizedAction,
         frameIndex: 0,
       };
   const displayedAction = isActionReady ? normalizedAction : fallbackFrame.action;
@@ -98,7 +102,7 @@ const CanarySprite = ({
         height: size,
       }}
     >
-      {canaryFrames.map((frame) => {
+      {mountedFrames.map((frame) => {
         const isVisibleFrame =
           frame.action === displayedAction &&
           frame.frameIndex === displayedFrameIndex;
@@ -112,7 +116,7 @@ const CanarySprite = ({
             width={size}
             height={size}
             unoptimized
-            loading="eager"
+            loading={loading}
             onLoad={() =>
               setLoadedFrames((current) => {
                 if (current.has(frame.src)) return current;
