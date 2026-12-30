@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import {
   CANARY_ACTION_NAMES,
   DEFAULT_CANARY_SIZE,
@@ -27,14 +27,20 @@ const CanarySprite = ({
   alt = "Canary",
   className = "",
   loading = "eager",
+  onActionEnd,
   preloadAllActions = true,
+  preloadActions,
   reducedMotion = false,
   size = DEFAULT_CANARY_SIZE,
 }) => {
   const normalizedAction = normalizeCanaryAction(action);
   const config = getCanaryActionConfig(normalizedAction);
   const actionFrames = canaryFrames.filter((frame) => frame.action === normalizedAction);
-  const mountedFrames = preloadAllActions ? canaryFrames : actionFrames;
+  const mountedFrames = preloadAllActions
+    ? canaryFrames
+    : canaryFrames.filter(({ action }) => (
+        action === normalizedAction || preloadActions?.includes(action)
+      ));
   const [loadedFrames, setLoadedFrames] = useState(() => new Set());
   const isActionReady = actionFrames
     .every((frame) => loadedFrames.has(frame.src));
@@ -42,11 +48,21 @@ const CanarySprite = ({
     action: normalizedAction,
     frameIndex: 0,
   });
+  const [previousAction, setPreviousAction] = useState(normalizedAction);
+
+  if (previousAction !== normalizedAction) {
+    setPreviousAction(normalizedAction);
+    // A quick return to an action can happen before the intervening action advances.
+    if (frameState.action === normalizedAction && frameState.frameIndex > 0) {
+      setFrameState({ action: normalizedAction, frameIndex: 0 });
+    }
+  }
+
   const frameIndex =
     frameState.action === normalizedAction ? frameState.frameIndex : 0;
   const lastFrameSrc = getCanaryFrameSrc(frameState.action, frameState.frameIndex);
-  const fallbackFrame = (preloadAllActions || frameState.action === normalizedAction)
-    && loadedFrames.has(lastFrameSrc)
+  const fallbackFrame = loadedFrames.has(lastFrameSrc)
+    && mountedFrames.some(({ src }) => src === lastFrameSrc)
     ? frameState
     : mountedFrames.find((frame) => loadedFrames.has(frame.src)) || {
         action: preloadAllActions ? "idle" : normalizedAction,
@@ -56,32 +72,24 @@ const CanarySprite = ({
   const displayedFrameIndex = isActionReady
     ? (reducedMotion ? 0 : frameIndex)
     : fallbackFrame.frameIndex;
+  const notifyActionEnd = useEffectEvent((completedAction) => onActionEnd?.(completedAction));
 
   useEffect(() => {
     if (!isActionReady || reducedMotion || config.frames <= 1) {
       return undefined;
     }
 
+    let currentFrame = 0;
     const interval = window.setInterval(() => {
-      setFrameState((currentState) => {
-        const currentFrame =
-          currentState.action === normalizedAction
-            ? currentState.frameIndex
-            : 0;
-        const nextFrame = currentFrame + 1;
+      const nextFrame = currentFrame + 1;
+      if (nextFrame === config.frames && !config.loop) {
+        window.clearInterval(interval);
+        notifyActionEnd(normalizedAction);
+        return;
+      }
 
-        if (nextFrame < config.frames) {
-          return {
-            action: normalizedAction,
-            frameIndex: nextFrame,
-          };
-        }
-
-        return {
-          action: normalizedAction,
-          frameIndex: config.loop ? 0 : currentFrame,
-        };
-      });
+      currentFrame = nextFrame % config.frames;
+      setFrameState({ action: normalizedAction, frameIndex: currentFrame });
     }, 1000 / config.fps);
 
     return () => window.clearInterval(interval);

@@ -8,6 +8,7 @@
     "openMenu": "Open menu",
     "closeMenu": "Close menu",
     "switchTheme": "Switch to {mode} mode",
+    "askBug": "Ask Bug",
     "dark": "dark",
     "light": "light",
     "switchLanguage": "Change language",
@@ -17,6 +18,20 @@
     "visitLinkedIn": "Visit my LinkedIn profile",
     "visitFacebook": "Visit my Facebook profile",
     "visitInstagram": "Visit my Instagram profile"
+  },
+  "CanaryAssistant": {
+    "greeting": "Hi, I’m Bug",
+    "helpQuestion": "How can I help you?",
+    "prompt": "Type a question",
+    "expandComposer": "Expand chat input",
+    "collapseComposer": "Minimize chat input",
+    "openPanel": "Open Bug’s panel",
+    "closePanel": "Close Bug’s panel",
+    "send": "Send message",
+    "projects": "What projects has Ulises worked on?",
+    "technologies": "What technologies does he use?",
+    "contact": "How can I get in touch?",
+    "construction": "How was I built?"
   },
   "Home": {
     "developerAlt": "Developer",

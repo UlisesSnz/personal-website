@@ -727,6 +727,26 @@ export const ArrowDownIcon = ({ className, ...rest }) => (
   </svg>
 );
 
+export const CollapseIcon = ({ className, ...rest }) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    width="1em"
+    height="1em"
+    viewBox="0 0 24 24"
+    className={className}
+    {...rest}
+  >
+    <path
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={1.8}
+      d="m19 5-5 5m0-4v4h4M5 19l5-5m-4 0h4v4"
+    />
+  </svg>
+);
+
 export const CheckIcon = ({ className, ...rest }) => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
@@ -843,6 +863,26 @@ export const DocumentTextIcon = ({ className, ...rest }) => (
       strokeLinejoin="round"
       strokeWidth={1.8}
       d="M7 3h7l4 4v14H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm7 0v5h4M8 13h8M8 17h6"
+    />
+  </svg>
+);
+
+export const ChatBubbleIcon = ({ className, ...rest }) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    width="1em"
+    height="1em"
+    viewBox="0 0 24 24"
+    className={className}
+    {...rest}
+  >
+    <path
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={1.8}
+      d="M6 4.5h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-7l-5 3v-3a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3ZM8 9.5h8m-8 3.5h5"
     />
   </svg>
 );

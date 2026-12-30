@@ -2,7 +2,6 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import { createRoot } from 'react-dom/client';
 import Logo from './Logo';
 import { MoonIcon, SunIcon } from '../Shared/Icons';
 import { motion } from 'framer-motion';
@@ -12,12 +11,14 @@ import CustomMobileLink from './CustomMobileLink';
 import SocialLinks from './SocialLinks';
 import LanguageSwitcher from './LanguageSwitcher';
 import NavbarCanary from './NavbarCanary';
+import { mobileNavigationQuery } from './navigationViewport';
 
 const Navbar = ({ englishEnabled = false }) => {
     const t = useTranslations('Navigation');
     const [mode, setMode] = useThemeSwitcher();
     const [isOpen, setIsOpen] = useState(false);
-    const rootRef = useRef(null);
+    const desktopNavigation = useRef(null);
+    const mobileMenu = useRef(null);
     const router = useRouter();
 
     const handleClick = useCallback(() => {
@@ -25,34 +26,26 @@ const Navbar = ({ englishEnabled = false }) => {
     }, []);
 
     useEffect(() => {
-        const modalContainer = document.getElementById('modal');;
-        if (isOpen) {
-            document.body.classList.add('overflow-y-hidden');
-            if (!rootRef.current) {
-                rootRef.current = createRoot(modalContainer);
+        if (!isOpen) return;
+
+        const mobileViewport = window.matchMedia(mobileNavigationQuery);
+        function closeOnDesktop({ matches }) {
+            if (matches) return;
+
+            const focused = document.activeElement;
+            if (focused === document.body || mobileMenu.current?.contains(focused) || !focused?.getClientRects().length) {
+                desktopNavigation.current?.querySelector('a[href]')?.focus({ preventScroll: true });
             }
-            const modalDiv = (
-                <div 
-                    className="z-100 fixed top-0 left-0 bottom-0 right-0 inline-block bg-dark/50 font-os backdrop-blur-[2px]"
-                    onClick={handleClick}
-                />
-            );
-            rootRef.current.render(modalDiv);
-        } else{
-            document.body.classList.remove('overflow-y-hidden');
-            if (rootRef.current) {
-                rootRef.current.unmount();
-                rootRef.current = null;
-            }
-        } 
+            setIsOpen(false);
+        }
+
+        document.body.classList.add('overflow-y-hidden');
+        mobileViewport.addEventListener('change', closeOnDesktop);
         return () => {
+            mobileViewport.removeEventListener('change', closeOnDesktop);
             document.body.classList.remove('overflow-y-hidden');
-            if (rootRef.current) {
-                rootRef.current.unmount();
-                rootRef.current = null;
-            }
         };
-    }, [isOpen, handleClick]);
+    }, [isOpen]);
 
     useEffect(() => {
         const handleHashChange = () => {
@@ -74,7 +67,7 @@ const Navbar = ({ englishEnabled = false }) => {
                 <Logo />
             </div>
             <div className="w-full flex justify-between items-center lg:hidden">
-                <nav className="xl:whitespace-nowrap xl:[&>a]:mx-2">
+                <nav ref={desktopNavigation} className="xl:whitespace-nowrap xl:[&>a]:mx-2">
                     <CustomLink href="/" title={t('home')} className="mr-4" />
                     <CustomLink href="/contact" title={t('contact')} className="mx-4" />
                     <CustomLink href="/projects" title={t('projects')} className="mx-4" />
@@ -113,8 +106,12 @@ const Navbar = ({ englishEnabled = false }) => {
                 </nav>
             </div>
 
-            <div className="ml-6 flex shrink-0 items-center gap-4 lg:ml-0">
-                <NavbarCanary />
+            <div className={`ml-6 flex shrink-0 items-center gap-4 lg:ml-0 ${isOpen ? 'relative z-40' : ''}`}>
+                <NavbarCanary
+                    label={t('askBug')}
+                    menuOpen={isOpen}
+                    onOpenPanel={() => setIsOpen(false)}
+                />
                 <button className="hidden flex-col items-center justify-center lg:flex" onClick={handleClick} aria-label={isOpen ? t('closeMenu') : t('openMenu')}>
                     <span className={`bg-dark dark:bg-light block transition-all duration-300 ease-out h-0.5 w-6 rounded-sm ${isOpen ? 'rotate-45 translate-y-1' : '-translate-y-0.5'}`}></span>
                     <span className={`bg-dark dark:bg-light block transition-all duration-300 ease-out h-0.5 w-6 rounded-sm my-0.5 ${isOpen ? 'opacity-0' : 'opacity-100'}`}></span>
@@ -122,10 +119,14 @@ const Navbar = ({ englishEnabled = false }) => {
                 </button>
             </div>
 
-            {
-                isOpen ?
-            
+            {isOpen && (<>
+                <div
+                    aria-hidden="true"
+                    className="fixed inset-0 z-20 bg-dark/50 backdrop-blur-[2px]"
+                    onClick={handleClick}
+                />
                 <motion.div
+                    ref={mobileMenu}
                     initial={{scale:0, opacity:0, x: '-50%', y: '-50%'}}
                     animate={{scale:1, opacity:1}}
                     className="min-w-[80vw] flex flex-col justify-between z-30 items-center fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2
@@ -170,8 +171,7 @@ const Navbar = ({ englishEnabled = false }) => {
                     </nav>
                 </motion.div>
 
-                : null
-            }
+            </>)}
         </header>
     );
 }
