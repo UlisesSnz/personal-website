@@ -8,6 +8,8 @@
 # testing
 /coverage
 /.playwright-cli/
+/output/
+*.log
 
 # i18n migration working files
 /.tmp-i18n/
