@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { getArticleSlugs, getSingleArticle } from '@/sanity/sanity.query';
 import Post from '@/components/Post';
 import siteMetadata from '@/utils/siteMetaData';
-import { buildMetadata, buildTranslatedPathnames } from '@/utils/seoMetadata';
+import { buildContentMetadata, buildTranslatedPathnames } from '@/utils/seoMetadata';
 import { permanentRedirect, redirect } from '@/i18n/navigation';
 import { LocalePathRegistration } from '@/components/Navbar/LocalePathContext';
 import { draftMode } from 'next/headers';
@@ -26,14 +26,11 @@ export async function generateMetadata({ params }) {
 
   if (!article) return {};
 
-  return buildMetadata({
-    seo: article.seo,
-    title: article.name,
-    description: article.shortDescription,
-    pathname: `/blog/${article.slug}`,
+  return buildContentMetadata({
+    content: article,
+    basePath: '/blog',
     locale,
     type: 'article',
-    alternatePathnames: buildTranslatedPathnames(article.translations, '/blog'),
   });
 }
 
@@ -53,7 +50,9 @@ export default async function ArticlePage({ params }) {
   }
 
   const shareUrl = `${siteMetadata.siteUrl}/${locale}/blog/${article.slug}`;
-  const translatedPathnames = buildTranslatedPathnames(article.translations, '/blog');
+  const translatedPathnames = buildTranslatedPathnames(article.translations, '/blog', {
+    indexableOnly: !isPreview && article.indexable !== false,
+  });
   const alternatePathnames = {
     es: translatedPathnames.es || '/blog',
     en: translatedPathnames.en || '/blog',
@@ -62,7 +61,7 @@ export default async function ArticlePage({ params }) {
 
   return (
     <>
-      <LocalePathRegistration pathnames={alternatePathnames} />
+      <LocalePathRegistration locale={locale} pathnames={alternatePathnames} />
       <Post
         isPreview={isPreview}
         postId={article._id}

@@ -1,5 +1,17 @@
+import { Stack, Text } from '@sanity/ui';
+import { createElement } from 'react';
 import { defineField, defineType } from 'sanity';
 import { isUniqueSlugInLanguage, languageField, localizedPreview } from './localization';
+import { readyToPublishField } from './readyToPublish';
+
+function ArticleVisibilityInput(props) {
+    return createElement(
+        Stack,
+        { space: 3 },
+        createElement(Text, { as: 'h3', size: 1, weight: 'semibold' }, 'Visibility'),
+        createElement(readyToPublishField.components.input, props),
+    );
+}
 
 const article = defineType({
     name: "article",
@@ -124,6 +136,10 @@ const article = defineType({
             description: "Enter the date of the article",
             validation: (rule) => rule.required(),
             initialValue: () => new Date().toISOString().split('T')[0],
+        }),
+        defineField({
+            ...readyToPublishField,
+            components: { input: ArticleVisibilityInput },
         }),
     ],
     preview: {

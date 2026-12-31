@@ -45,7 +45,7 @@ export default async function sitemap() {
         alternates: {
           languages: Object.fromEntries(
             translations
-              .filter(translation => translation?.slug && enabledLocales.includes(translation.language))
+              .filter(translation => translation?.slug && translation.indexable !== false && enabledLocales.includes(translation.language))
               .map((translation) => [
                 translation.language,
                 getUrl(

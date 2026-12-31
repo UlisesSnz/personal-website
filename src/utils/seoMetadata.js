@@ -1,7 +1,9 @@
 import { getTranslations } from 'next-intl/server';
+import { draftMode } from 'next/headers';
 import { getPageSeo } from '@/sanity/sanity.query';
 import { urlFor } from '@/sanity/lib/image';
 import siteMetadata from '@/utils/siteMetaData';
+import { buildRobotsMetadata } from '@/utils/robotsMetadata.mjs';
 import { getLocaleDefinition } from '@/i18n/config';
 import { isEnglishEnabled } from '@/i18n/runtime';
 
@@ -94,6 +96,24 @@ export function buildMetadata({
   };
 }
 
+export async function buildContentMetadata({ content, basePath, locale, type }) {
+  const metadata = buildMetadata({
+    seo: content.seo,
+    title: content.name,
+    description: content.shortDescription,
+    pathname: `${basePath}/${content.slug}`,
+    locale,
+    type,
+    alternatePathnames: buildTranslatedPathnames(content.translations, basePath, { indexableOnly: true }),
+  });
+
+  if (content.indexable === false) {
+    metadata.robots = buildRobotsMetadata({ isPreview: (await draftMode()).isEnabled, index: false });
+  }
+
+  return metadata;
+}
+
 export async function getStaticPageMetadata(pageKey, locale) {
   const definition = PAGE_METADATA_KEYS[pageKey];
   if (!definition) throw new Error(`No existen metadatos predeterminados para: ${pageKey}`);
@@ -117,11 +137,10 @@ export async function getStaticPageMetadata(pageKey, locale) {
   });
 }
 
-export function buildTranslatedPathnames(translations, basePath) {
+export function buildTranslatedPathnames(translations, basePath, { indexableOnly = false } = {}) {
   return Object.fromEntries(
-    (translations || []).filter(translation => translation?.language && translation?.slug).map(({ language, slug }) => [
-      language,
-      slug ? `${basePath}/${slug}` : null,
-    ])
+    (translations || [])
+      .filter(translation => translation?.language && translation?.slug && (!indexableOnly || translation.indexable !== false))
+      .map(({ language, slug }) => [language, `${basePath}/${slug}`])
   );
 }

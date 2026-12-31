@@ -10,11 +10,12 @@ import Footer from '@/components/Footer';
 import siteMetadata from '@/utils/siteMetaData';
 import Script from 'next/script';
 import { Analytics } from "@vercel/analytics/next"
-import { getDefaultSeo, getPublishedContentVersion, getTitleCapitalization } from '@/sanity/sanity.query';
+import { getDefaultSeo, getPublishedContentVersion, getSiteSettings } from '@/sanity/sanity.query';
 import { SanityLive } from '@/sanity/lib/live';
 import { refreshPublishedContent } from '@/sanity/lib/liveAction';
 import { SanityLiveTabSync } from '@/sanity/lib/SanityLiveTabSync';
 import { buildMetadata } from '@/utils/seoMetadata';
+import { buildRobotsMetadata } from '@/utils/robotsMetadata.mjs';
 import { routing } from '@/i18n/routing';
 import { getLocaleDefinition } from '@/i18n/config';
 import { isEnglishEnabled } from '@/i18n/runtime';
@@ -62,20 +63,7 @@ export async function generateMetadata({ params }) {
             template: `%s | ${brandTitle}`,
             default: brandTitle,
         },
-        robots: isPreview
-            ? { index: false, follow: false, googleBot: { index: false, follow: false } }
-            : {
-                index: true,
-                follow: true,
-                googleBot: {
-                    index: true,
-                    follow: true,
-                    noimageindex: true,
-                    "max-video-preview": -1,
-                    "max-image-preview": "large",
-                    "max-snippet": -1,
-                },
-            },
+        robots: buildRobotsMetadata({ isPreview }),
     };
 }
 
@@ -94,8 +82,8 @@ export default async function RootLayout({ children, params }) {
     const localeDefinition = getLocaleDefinition(locale);
     const englishEnabled = isEnglishEnabled();
     const isProduction = process.env.VERCEL_ENV === 'production';
-    const [capitalizeTitles, contentVersion] = await Promise.all([
-        getTitleCapitalization(locale),
+    const [{ capitalizeTitles, hideBug }, contentVersion] = await Promise.all([
+        getSiteSettings(locale),
         isProduction && !isPreview ? getPublishedContentVersion(locale) : undefined,
     ]);
 
@@ -114,7 +102,7 @@ export default async function RootLayout({ children, params }) {
                 <NextIntlClientProvider messages={messages}>
                     <CanaryPageProvider>
                         <LocalePathProvider>
-                            <Navbar englishEnabled={englishEnabled || isPreview} />
+                            <Navbar englishEnabled={englishEnabled || isPreview} hideBug={hideBug} />
                             {isPreview && <PreviewControls />}
                             {children}
                             <Footer />

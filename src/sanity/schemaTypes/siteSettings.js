@@ -1,31 +1,38 @@
 import { CogIcon } from '@sanity/icons';
 import { defineField, defineType } from 'sanity';
 
-const capitalizationDescription = 'Al activarlo, cada palabra del título comienza con mayúscula. Al desactivarlo, se respeta el texto original.';
+const capitalizationDescription = 'Capitalize the first letter of each word.';
 
 const siteSettings = defineType({
   name: 'siteSettings',
-  title: 'Configuración',
+  title: 'Settings',
   type: 'document',
   icon: CogIcon,
   fields: [
     defineField({
+      // Keep the stored field name so previously saved settings still apply.
+      name: 'hideBook',
+      title: 'Hide Bug',
+      type: 'boolean',
+      initialValue: false,
+    }),
+    defineField({
       name: 'capitalizeSpanishTitles',
-      title: 'Capitalizar títulos en español',
+      title: 'Capitalize Spanish Titles',
       type: 'boolean',
       description: capitalizationDescription,
       initialValue: false,
     }),
     defineField({
       name: 'capitalizeEnglishTitles',
-      title: 'Capitalizar títulos en inglés',
+      title: 'Capitalize English Titles',
       type: 'boolean',
       description: capitalizationDescription,
       initialValue: false,
     }),
   ],
   preview: {
-    prepare: () => ({ title: 'Configuración' }),
+    prepare: () => ({ title: 'Settings' }),
   },
 });
 

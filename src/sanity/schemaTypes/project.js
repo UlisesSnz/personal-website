@@ -1,11 +1,27 @@
-import { defineField, defineType } from 'sanity';
+import { createElement } from 'react';
+import { defineField, defineType, useFormValue } from 'sanity';
+import FlatCheckboxInput from '../components/FlatCheckboxInput';
 import { isUniqueSlugInLanguage, languageField, localizedPreview } from './localization';
+import { readyToPublishField } from './readyToPublish';
+
+function ProjectReadyToPublishInput(props) {
+    const legacyVisibility = useFormValue(['readyToPublish']);
+    return createElement(FlatCheckboxInput, { ...props, value: props.value ?? legacyVisibility });
+}
+
+function HideFromProjectsInput(props) {
+    const previousShowInProjects = useFormValue(['showInProjects']);
+    return createElement(FlatCheckboxInput, { ...props, value: props.value ?? (previousShowInProjects === false) });
+}
 
 const project = defineType({
     name: "project",
     title: "Project",
     description: "Project Schema",
     type: "document",
+    fieldsets: [
+        { name: 'visibility', title: 'Visibility' },
+    ],
     fields: [
         languageField,
         {
@@ -134,6 +150,31 @@ const project = defineType({
             description: "Enter the date of the project",
             validation: (rule) => rule.required(),
             initialValue: () => new Date().toISOString().split('T')[0],
+        }),
+        // Keep previous selections available as fallbacks for existing projects.
+        defineField({
+            name: 'readyToPublish',
+            type: 'boolean',
+            hidden: true,
+            readOnly: true,
+            options: { documentInternationalization: { exclude: true } },
+        }),
+        defineField({ name: 'showInProjects', type: 'boolean', hidden: true, readOnly: true }),
+        defineField({
+            ...readyToPublishField,
+            // Preserve the value previously stored by the indexing control.
+            name: 'indexPage',
+            fieldset: 'visibility',
+            components: { input: ProjectReadyToPublishInput },
+        }),
+        defineField({
+            name: 'hideFromProjects',
+            title: 'Hide from Projects',
+            type: 'boolean',
+            fieldset: 'visibility',
+            initialValue: false,
+            options: { layout: 'checkbox' },
+            components: { input: HideFromProjectsInput },
         }),
     ],
     preview: {

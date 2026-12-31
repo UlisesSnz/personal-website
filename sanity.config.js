@@ -19,6 +19,7 @@ import {structure} from './src/sanity/structure'
 import {LOCALE_DEFINITIONS, TRANSLATED_SCHEMA_TYPES} from './src/i18n/config'
 import {resolve} from './src/sanity/presentation'
 import {SmartDeleteAction} from './src/sanity/components/SmartDeleteAction'
+import {createPublicationDuplicateAction, readyToPublishFields} from './src/sanity/publicationVisibility.mjs'
 import {SMART_DELETE_TYPES} from './src/sanity/smartDelete.mjs'
 
 export default defineConfig({
@@ -56,10 +57,15 @@ export default defineConfig({
       if (['seoPage', 'siteSettings'].includes(context.schemaType)) {
         return actions.filter((action) => action.action !== 'duplicate')
       }
-      if (SMART_DELETE_TYPES.includes(context.schemaType) && !context.releaseId && !['version', 'revision', 'scheduled-draft'].includes(context.versionType)) {
-        return actions.map((action) => action.action === 'delete' ? SmartDeleteAction : action)
-      }
-      return actions
+      const canReplaceDelete = SMART_DELETE_TYPES.includes(context.schemaType) && !context.releaseId
+        && !['version', 'revision', 'scheduled-draft'].includes(context.versionType)
+      const resetDuplicate = Object.hasOwn(readyToPublishFields, context.schemaType)
+
+      return actions.map((action) => {
+        if (canReplaceDelete && action.action === 'delete') return SmartDeleteAction
+        if (resetDuplicate && action.action === 'duplicate') return createPublicationDuplicateAction(action)
+        return action
+      })
     },
   },
   plugins: [

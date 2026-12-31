@@ -86,7 +86,7 @@ export default async function PostsPage({ params, searchParams }) {
 
   return (
     <main className="w-full mb-16 flex flex-col items-center justify-center dark:text-light">
-      <LocalePathRegistration pathnames={alternatePathnames} />
+      <LocalePathRegistration locale={locale} pathnames={alternatePathnames} />
       <CanaryPageRegistration
         pathname={`/search/${category.slug}`}
         context={{

@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { getProjectSlugs, getSingleProject } from '@/sanity/sanity.query';
 import Post from '@/components/Post';
 import siteMetadata from '@/utils/siteMetaData';
-import { buildMetadata, buildTranslatedPathnames } from '@/utils/seoMetadata';
+import { buildContentMetadata, buildTranslatedPathnames } from '@/utils/seoMetadata';
 import { permanentRedirect, redirect } from '@/i18n/navigation';
 import { LocalePathRegistration } from '@/components/Navbar/LocalePathContext';
 import { draftMode } from 'next/headers';
@@ -26,13 +26,10 @@ export async function generateMetadata({ params }) {
 
   if (!project) return {};
 
-  return buildMetadata({
-    seo: project.seo,
-    title: project.name,
-    description: project.shortDescription,
-    pathname: `/projects/${project.slug}`,
+  return buildContentMetadata({
+    content: project,
+    basePath: '/projects',
     locale,
-    alternatePathnames: buildTranslatedPathnames(project.translations, '/projects'),
   });
 }
 
@@ -52,7 +49,9 @@ export default async function ProjectPage({ params }) {
   }
 
   const shareUrl = `${siteMetadata.siteUrl}/${locale}/projects/${project.slug}`;
-  const translatedPathnames = buildTranslatedPathnames(project.translations, '/projects');
+  const translatedPathnames = buildTranslatedPathnames(project.translations, '/projects', {
+    indexableOnly: !isPreview && project.indexable !== false,
+  });
   const alternatePathnames = {
     es: translatedPathnames.es || '/projects',
     en: translatedPathnames.en || '/projects',
@@ -61,7 +60,7 @@ export default async function ProjectPage({ params }) {
 
   return (
     <>
-      <LocalePathRegistration pathnames={alternatePathnames} />
+      <LocalePathRegistration locale={locale} pathnames={alternatePathnames} />
       <Post
         isPreview={isPreview}
         postId={project._id}

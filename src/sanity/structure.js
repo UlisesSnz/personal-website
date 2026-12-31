@@ -59,17 +59,17 @@ const createProfileItem = (S) =>
 // https://www.sanity.io/docs/structure-builder-cheat-sheet
 export const structure = (S) =>
   S.list()
-    .title('Contenido')
+    .title('Content')
     .items([
       S.listItem()
         .id('siteSettings')
-        .title('Configuración')
+        .title('Settings')
         .icon(CogIcon)
         .child(
           S.document()
             .schemaType('siteSettings')
             .documentId('siteSettings')
-            .title('Configuración')
+            .title('Settings')
         ),
       S.divider(),
       S.listItem()

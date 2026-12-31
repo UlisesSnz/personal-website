@@ -10,6 +10,14 @@ const localizedFilter = groq`(
   ($locale == "es" && !defined(language))
 )`;
 
+const articleReadyToPublish = groq`coalesce(readyToPublish, false)`;
+const hideFromProjects = groq`coalesce(hideFromProjects, showInProjects == false)`;
+const contentReadyToPublish = groq`select(
+  _type == "project" => coalesce(indexPage, readyToPublish, false),
+  _type == "article" => ${articleReadyToPublish},
+  true
+)`;
+
 const categoryFields = groq`
   _id,
   name,
@@ -53,6 +61,7 @@ const detailProjection = groq`{
   name,
   "slug": slug.current,
   language,
+  "indexable": ${contentReadyToPublish},
   shortDescription,
   "seo": {
     "title": coalesce(seo.title, name),
@@ -93,7 +102,8 @@ const detailProjection = groq`{
     _type == "translation.metadata" && references(^._id)
   ][0].translations[].value->{
     language,
-    "slug": slug.current
+    "slug": slug.current,
+    "indexable": ${contentReadyToPublish}
   }
 }`;
 
@@ -151,13 +161,17 @@ export async function getDefaultSeo(locale) {
   return fetchPageContent(PAGE_SEO_QUERY, { pageId: defaultId, defaultId }, { stega: false });
 }
 
-export async function getTitleCapitalization(locale) {
+export async function getSiteSettings(locale) {
   const settings = await fetchPageContent(groq`*[_id == "siteSettings"][0]{
+    "hideBug": hideBook,
     capitalizeSpanishTitles,
     capitalizeEnglishTitles
   }`, {}, { stega: false });
 
-  return (locale === 'en' ? settings?.capitalizeEnglishTitles : settings?.capitalizeSpanishTitles) === true;
+  return {
+    hideBug: settings?.hideBug === true,
+    capitalizeTitles: (locale === 'en' ? settings?.capitalizeEnglishTitles : settings?.capitalizeSpanishTitles) === true,
+  };
 }
 
 export async function getPublishedContentVersion(locale) {
@@ -274,7 +288,10 @@ export async function getEducation(locale) {
 
 export async function getProjects(locale) {
   return fetchPageContent(
-    groq`*[_type == "project" && ${localizedFilter} && defined(slug.current)] | order(date desc) ${cardProjection}`,
+    groq`*[
+      _type == "project" && ${localizedFilter} && defined(slug.current) &&
+      ${contentReadyToPublish} && !${hideFromProjects}
+    ] | order(date desc) ${cardProjection}`,
     { locale }
   );
 }
@@ -340,6 +357,7 @@ export async function getPostsBySlug(slug, locale) {
       _type in ["project", "article"] &&
       ${localizedFilter} &&
       defined(slug.current) &&
+      ${contentReadyToPublish} &&
       $slug in categories[]->slug.current
     ] | order(date desc) {
       ${cardFields},
@@ -354,7 +372,7 @@ export async function getPostsBySlug(slug, locale) {
 
 export async function getArticles(locale) {
   return fetchPageContent(
-    groq`*[_type == "article" && ${localizedFilter} && defined(slug.current)] | order(date desc) ${cardProjection}`,
+    groq`*[_type == "article" && ${localizedFilter} && defined(slug.current) && ${articleReadyToPublish}] | order(date desc) ${cardProjection}`,
     { locale }
   );
 }
@@ -366,7 +384,7 @@ export function getSingleArticle(slug, locale, options) {
 export async function getRecentPosts(locale) {
   return fetchPageContent(
     groq`*[
-      _type in ["project", "article"] && ${localizedFilter} && defined(slug.current)
+      _type in ["project", "article"] && ${localizedFilter} && defined(slug.current) && ${contentReadyToPublish}
     ] | order(date desc) [0..4] {
       ${cardFields},
       "slug": "/" + select(
@@ -399,7 +417,8 @@ export async function getProjectSlugs(locale) {
 export async function getSitemapContent() {
   return fetchPublished(groq`*[
     _type in ["article", "project", "category"] &&
-    defined(slug.current)
+    defined(slug.current) &&
+    ${contentReadyToPublish}
   ]{
     _id,
     _type,
@@ -408,6 +427,10 @@ export async function getSitemapContent() {
     _updatedAt,
     "translations": *[
       _type == "translation.metadata" && references(^._id)
-    ][0].translations[].value->{ language, "slug": slug.current }
+    ][0].translations[].value->{
+      language,
+      "slug": slug.current,
+      "indexable": ${contentReadyToPublish}
+    }
   }`);
 }

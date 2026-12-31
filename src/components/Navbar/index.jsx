@@ -13,7 +13,7 @@ import LanguageSwitcher from './LanguageSwitcher';
 import NavbarCanary from './NavbarCanary';
 import { mobileNavigationQuery } from './navigationViewport';
 
-const Navbar = ({ englishEnabled = false }) => {
+const Navbar = ({ englishEnabled = false, hideBug = false }) => {
     const t = useTranslations('Navigation');
     const [mode, setMode] = useThemeSwitcher();
     const [isOpen, setIsOpen] = useState(false);
@@ -106,13 +106,15 @@ const Navbar = ({ englishEnabled = false }) => {
                 </nav>
             </div>
 
-            <div className={`ml-6 flex shrink-0 items-center gap-4 lg:ml-0 ${isOpen ? 'relative z-40' : ''}`}>
-                <NavbarCanary
-                    label={t('askBug')}
-                    menuOpen={isOpen}
-                    mode={mode}
-                    onOpenPanel={() => setIsOpen(false)}
-                />
+            <div className={`ml-6 shrink-0 items-center gap-4 lg:ml-0 ${hideBug ? 'hidden lg:flex' : 'flex'} ${isOpen ? 'relative z-40' : ''}`}>
+                {!hideBug && (
+                    <NavbarCanary
+                        label={t('askBug')}
+                        menuOpen={isOpen}
+                        mode={mode}
+                        onOpenPanel={() => setIsOpen(false)}
+                    />
+                )}
                 <button className="hidden flex-col items-center justify-center lg:flex" onClick={handleClick} aria-label={isOpen ? t('closeMenu') : t('openMenu')}>
                     <span className={`bg-dark dark:bg-light block transition-all duration-300 ease-out h-0.5 w-6 rounded-sm ${isOpen ? 'rotate-45 translate-y-1' : '-translate-y-0.5'}`}></span>
                     <span className={`bg-dark dark:bg-light block transition-all duration-300 ease-out h-0.5 w-6 rounded-sm my-0.5 ${isOpen ? 'opacity-0' : 'opacity-100'}`}></span>
