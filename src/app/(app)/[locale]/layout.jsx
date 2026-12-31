@@ -19,6 +19,7 @@ import { routing } from '@/i18n/routing';
 import { getLocaleDefinition } from '@/i18n/config';
 import { isEnglishEnabled } from '@/i18n/runtime';
 import { LocalePathProvider } from '@/components/Navbar/LocalePathContext';
+import { CanaryPageProvider } from '@/components/Navbar/CanaryPageContext';
 import PreviewControls from '@/components/Preview/PreviewControls';
 
 const montserrat = Montserrat({
@@ -111,12 +112,14 @@ export default async function RootLayout({ children, params }) {
                     `}
                 </Script>
                 <NextIntlClientProvider messages={messages}>
-                    <LocalePathProvider>
-                        <Navbar englishEnabled={englishEnabled || isPreview} />
-                        {isPreview && <PreviewControls />}
-                        {children}
-                        <Footer />
-                    </LocalePathProvider>
+                    <CanaryPageProvider>
+                        <LocalePathProvider>
+                            <Navbar englishEnabled={englishEnabled || isPreview} />
+                            {isPreview && <PreviewControls />}
+                            {children}
+                            <Footer />
+                        </LocalePathProvider>
+                    </CanaryPageProvider>
                 </NextIntlClientProvider>
                 <div id='modal' />
                 <Analytics />

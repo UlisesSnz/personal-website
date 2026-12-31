@@ -66,6 +66,7 @@
 
 .headerTrigger:focus-visible,
 .iconButton:focus-visible,
+.mascotButton:focus-visible,
 .suggestions button:focus-visible {
   outline: 2px solid var(--canary-focus);
   outline-offset: 3px;
@@ -217,6 +218,10 @@
   outline-offset: -1px;
 }
 
+.collapsedLauncher :global(.canary-flower-anchor) {
+  bottom: 0.375rem;
+}
+
 .sendButton {
   color: inherit;
   background: var(--canary-muted);
@@ -241,15 +246,161 @@
 }
 
 .panelLayout {
+  position: relative;
   display: flex;
   height: 100%;
   flex-direction: column;
 }
 
 .closeButton {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(1rem + env(safe-area-inset-top, 0px));
+  inset-inline-end: calc(1rem + env(safe-area-inset-right, 0px));
   width: 2.5rem;
   height: 2.5rem;
   border: 1px solid var(--canary-border);
+  background: var(--canary-surface);
+}
+
+.mascotStage {
+  --canary-speech-space: 5.875rem;
+  --canary-speech-gap: 1.625rem;
+  position: relative;
+  isolation: isolate;
+  padding-block-start: var(--canary-speech-space);
+}
+
+.mascotScene {
+  position: relative;
+  width: min(100%, 19.5rem);
+  block-size: var(--canary-sprite-size);
+  margin-inline: auto;
+}
+
+.mascot {
+  display: block;
+  position: relative;
+}
+
+.mascotButton {
+  flex-shrink: 0;
+  border-radius: 50%;
+  cursor: default;
+}
+
+.mascotScene .mascotButton {
+  position: absolute;
+  z-index: 1;
+  bottom: 0;
+  left: var(--canary-position);
+  translate: -50% 0;
+  transition: left var(--canary-travel-duration, 180ms) ease-in-out;
+}
+
+.mascotScene .mascotButton[data-frozen] {
+  transition: none;
+}
+
+.mascotButton[data-landing] .mascot {
+  animation: canary-flower-landing 180ms ease-in both;
+}
+
+.mascotButton[data-movement="walk"] {
+  transition-timing-function: linear;
+}
+
+.mascotButton[data-movement="walk"] .mascot {
+  animation: canary-flower-step calc(var(--canary-travel-duration) / var(--canary-step-count)) ease-in-out var(--canary-step-count);
+}
+
+.mascotButton[data-movement="hop"] .mascot {
+  animation-duration: var(--canary-travel-duration);
+}
+
+.mascotButton[data-movement="fly"] .mascot {
+  animation: canary-flower-flight var(--canary-travel-duration) ease-in-out both;
+}
+
+.flower {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity var(--canary-flower-fade) ease-out;
+}
+
+.flower[data-centered-lamp] {
+  width: min(100%, 9rem);
+  margin-inline: auto;
+}
+
+.flower[data-fading="true"] {
+  opacity: 0;
+}
+
+.contextBubbleSlot {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 0;
+  inset-inline: 2.5rem;
+  display: flex;
+  block-size: calc(var(--canary-speech-space) - var(--canary-speech-gap));
+  align-items: flex-end;
+  justify-content: center;
+  transition: opacity 140ms ease-in;
+}
+
+.contextBubbleSlot[data-visible="false"] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 140ms ease-in, visibility 0s 140ms;
+}
+
+.contextBubble {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--canary-border);
+  border-radius: 1.125rem;
+  background: var(--canary-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.contextBubbleText {
+  max-block-size: calc(var(--canary-speech-space) - var(--canary-speech-gap) - 1.125rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.contextBubble::before,
+.contextBubble::after {
+  position: absolute;
+  top: 100%;
+  left: calc(50% - 1.125rem);
+  width: 1rem;
+  height: 0.6875rem;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  background: var(--canary-border);
+  content: "";
+}
+
+.contextBubble::after {
+  margin-top: -1px;
+  margin-left: 1px;
+  width: 0.875rem;
+  height: 0.625rem;
+  background: var(--canary-muted);
+}
+
+.contextFilter {
+  margin-top: 0.1875rem;
+  font-weight: 400;
 }
 
 .suggestions {
@@ -319,18 +470,40 @@ html:has(.panel:modal) {
   }
 }
 
+@keyframes canary-flower-step {
+  0%, 100% { transform: none; }
+  50% { transform: translateY(-2px) rotate(-2deg); }
+}
+
+@keyframes canary-flower-flight {
+  0%, 100% { transform: none; }
+  22%, 82% { transform: translateY(-0.875rem); }
+  52% { transform: translateY(-1.5rem); }
+}
+
+@keyframes canary-flower-landing {
+  from { transform: var(--canary-landing, none); }
+  to { transform: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .headerTrigger::before,
   .floating,
   .floating[data-expanded="false"]::before,
   .compactPrompt,
+  .contextBubbleSlot,
+  .contextBubbleSlot[data-visible="false"],
+  .mascotScene .mascotButton,
+  .flower,
   .iconButton,
   .suggestions button {
     transition: none;
   }
 
   .floating,
-  .panel[open] {
+  .panel[open],
+  .mascotButton[data-movement] .mascot,
+  .mascotButton[data-landing] .mascot {
     animation: none;
   }
 }

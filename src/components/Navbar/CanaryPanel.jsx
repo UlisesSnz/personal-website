@@ -1,20 +1,98 @@
-import { useEffectEvent, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import { ArrowRightIcon, CloseIcon } from "@sanity/icons";
 import { useTranslations } from "next-intl";
 import CanarySprite from "@/components/Canary/CanarySprite";
+import CanaryContextBubble from "./CanaryContextBubble";
 import CanaryPromptInput from "./CanaryPromptInput";
 import styles from "./CanaryAssistant.module.css";
 import { mobileNavigationQuery } from "./navigationViewport";
+import { canaryActions } from "./useCanaryMotion";
+import useCanaryFlowerPlay, { flowerFadeDuration } from "./useCanaryFlowerPlay";
 
 const suggestions = ["projects", "technologies", "contact", "construction"];
+const panelActions = [...canaryActions, "fly"];
+const canarySize = 56;
+const flowerSize = 46;
 
-export default function CanaryPanel({ id, draft, onClose, onDraftChange, reducedMotion }) {
+export default function CanaryPanel({
+  action,
+  draft,
+  Flower,
+  flowerPlayDeadline,
+  finishedPlayDeadline,
+  id,
+  onActionEnd,
+  onAutomaticWakeEnd,
+  onClose,
+  onDraftChange,
+  onFlowerApproachChange,
+  onInteract,
+  onMascotClick,
+  onReturnChange,
+  onSleepPosition,
+  onSuggestion,
+  reducedMotion,
+  sleepPosition,
+  sleepingWithFlower,
+  waking,
+}) {
   const t = useTranslations("CanaryAssistant");
   const panel = useRef(null);
+  const stage = useRef(null);
+  const mascotButton = useRef(null);
   const closeButton = useRef(null);
   const input = useRef(null);
   const headingId = `${id}-heading`;
   const revealFocusedControl = useEffectEvent(() => onClose({ restoreFocus: false }));
+  const playingWithFlower = flowerPlayDeadline !== null;
+  const {
+    pose: play,
+    returning,
+    beginReturn,
+    onFlowerReady,
+    captureSleepPosition,
+    onApproachMotionEnd,
+  } = useCanaryFlowerPlay({
+    deadline: flowerPlayDeadline,
+    finishedPlayDeadline,
+    sleepPosition,
+    reducedMotion,
+    stage,
+    canarySize,
+    flowerSize,
+    onApproachChange: onFlowerApproachChange,
+    onAutomaticWakeEnd,
+    onReturnChange,
+    onSleepPosition,
+  });
+  const sceneControlsAction = playingWithFlower || returning;
+  const mascotAction = sceneControlsAction ? play.action : action;
+  const showingNightFlower = sleepingWithFlower && !play.flower;
+  const nightFlowerSide = play.position < 0.5 ? 1 : -1;
+  const nightFlowerPosition = play.settled ? play.position + nightFlowerSide * 0.125 : 0.25;
+  const flower = showingNightFlower ? { position: nightFlowerPosition, centered: !play.settled } : play.flower;
+
+  const bindMascot = useCallback((button) => {
+    mascotButton.current = button;
+    captureSleepPosition(button);
+  }, [captureSleepPosition]);
+
+  const startAutomaticWake = useEffectEvent(() => {
+    beginReturn(mascotButton.current, { flower, wake: true, automaticWake: true });
+  });
+
+  useEffect(() => {
+    if (!waking || reducedMotion) return;
+
+    const frame = window.requestAnimationFrame(() => startAutomaticWake());
+    return () => window.cancelAnimationFrame(frame);
+  }, [reducedMotion, waking]);
+
+  function returnMascotToCenter({ finishApproach = false } = {}) {
+    if (playingWithFlower || action === "sleep") {
+      beginReturn(mascotButton.current, { flower, wake: action === "sleep", finishApproach });
+    }
+  }
 
   useLayoutEffect(() => {
     const dialog = panel.current;
@@ -73,6 +151,7 @@ export default function CanaryPanel({ id, draft, onClose, onDraftChange, reduced
       ref={panel}
       aria-labelledby={headingId}
       className={`${styles.panel} fixed z-50 m-0 overflow-hidden text-dark dark:text-light`}
+      onPointerDown={onInteract}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
@@ -85,28 +164,83 @@ export default function CanaryPanel({ id, draft, onClose, onDraftChange, reduced
       }}
     >
       <div className={styles.panelLayout}>
-        <div className="flex shrink-0 justify-end px-4 pt-4">
-          <button
-            ref={closeButton}
-            type="button"
-            className={`${styles.iconButton} ${styles.closeButton}`}
-            aria-label={t("closePanel")}
-            title={t("closePanel")}
-            onClick={() => onClose()}
-          >
-            <CloseIcon aria-hidden="true" />
-          </button>
-        </div>
+        <button
+          ref={closeButton}
+          type="button"
+          className={`${styles.iconButton} ${styles.closeButton}`}
+          aria-label={t("closePanel")}
+          title={t("closePanel")}
+          onClick={() => onClose()}
+        >
+          <CloseIcon aria-hidden="true" />
+        </button>
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-6 py-5">
-          <div className="mx-auto mt-4 w-full max-w-[25rem]">
-            <CanarySprite
-              alt=""
-              className="mx-auto -scale-x-100"
-              preloadAllActions={false}
-              reducedMotion={reducedMotion}
-              size={56}
-            />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-6 pb-5 pt-2">
+          <div className="mx-auto w-full max-w-[25rem]">
+            <div className={styles.mascotStage}>
+              <CanaryContextBubble />
+              <div
+                ref={stage}
+                className={styles.mascotScene}
+                style={{
+                  "--canary-sprite-size": `${canarySize}px`,
+                  "--canary-flower-fade": `${flowerFadeDuration}ms`,
+                }}
+              >
+                {flower && (
+                  <div
+                    className={styles.flower}
+                    data-centered-lamp={flower.centered || undefined}
+                    data-fading={flower.fading || undefined}
+                  >
+                    <Flower
+                      key={flower.seed ?? "sleep"}
+                      seed={flower.seed}
+                      position={flower.position}
+                      reducedMotion={reducedMotion}
+                      size={flowerSize}
+                      onReady={playingWithFlower ? onFlowerReady : undefined}
+                    />
+                  </div>
+                )}
+                <button
+                  ref={bindMascot}
+                  type="button"
+                  className={styles.mascotButton}
+                  data-movement={play.travel?.kind}
+                  data-frozen={play.frozen || undefined}
+                  data-landing={play.landing ? true : undefined}
+                  style={{
+                    "--canary-position": `${play.position * 100}%`,
+                    "--canary-travel-duration": play.travel ? `${play.travel.duration}ms` : undefined,
+                    "--canary-step-count": play.travel?.steps,
+                    "--canary-landing": play.landing,
+                  }}
+                  aria-label={t("callCanary")}
+                  onClick={() => {
+                    returnMascotToCenter();
+                    onMascotClick();
+                  }}
+                  onTransitionEnd={play.travel ? onApproachMotionEnd : undefined}
+                >
+                  <span
+                    className={`${styles.mascot} ${play.travel?.kind === "hop" ? "canary-gesture-hop" : ""}`}
+                    onAnimationEnd={play.travel ? onApproachMotionEnd : undefined}
+                  >
+                    <CanarySprite
+                      action={mascotAction}
+                      alt=""
+                      className={mascotAction === "hop" && !play.travel ? "canary-gesture-hop" : undefined}
+                      mirrored={play.facing === -1}
+                      onActionEnd={sceneControlsAction ? undefined : onActionEnd}
+                      preloadActions={panelActions}
+                      reducedMotion={reducedMotion}
+                      size={canarySize}
+                    />
+                  </span>
+                </button>
+              </div>
+            </div>
             <h2 id={headingId} className="mx-auto mt-5 text-balance text-center text-2xl font-bold leading-tight tracking-tight sm:text-[1.375rem]">
               <span className="block">{t("greeting")}</span>
               <span className="block">{t("helpQuestion")}</span>
@@ -118,7 +252,8 @@ export default function CanaryPanel({ id, draft, onClose, onDraftChange, reduced
                   <button
                     type="button"
                     onClick={() => {
-                      onDraftChange(t(key));
+                      onInteract();
+                      onSuggestion(t(key));
                       input.current?.focus({ preventScroll: true });
                     }}
                   >
@@ -132,7 +267,15 @@ export default function CanaryPanel({ id, draft, onClose, onDraftChange, reduced
         </div>
 
         <div className="mx-auto w-full max-w-[32rem] shrink-0 px-4 pb-4 pt-2">
-          <CanaryPromptInput draft={draft} inputRef={input} onDraftChange={onDraftChange} />
+          <CanaryPromptInput
+            draft={draft}
+            inputRef={input}
+            onDraftChange={(value) => {
+              returnMascotToCenter({ finishApproach: true });
+              onDraftChange(value);
+            }}
+            onInputFocus={onInteract}
+          />
         </div>
       </div>
     </dialog>

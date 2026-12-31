@@ -1,13 +1,5 @@
 import { stegaClean } from 'next-sanity';
-
-export const DEFAULT_CONTENT_SORT = "date-desc";
-
-export const CONTENT_SORT_OPTIONS = [
-  { value: "date-desc", label: "Última actividad" },
-  { value: "date-asc", label: "Más antiguos" },
-  { value: "name-asc", label: "Alfabético (A-Z)" },
-  { value: "name-desc", label: "Alfabético (Z-A)" },
-];
+import { CONTENT_SORT_OPTIONS, DEFAULT_CONTENT_SORT } from './contentSortOptions';
 
 const VALID_SORT_VALUES = new Set(CONTENT_SORT_OPTIONS.map(({ value }) => value));
 export function normalizeContentSort(sort) {

@@ -27,20 +27,21 @@ const CanarySprite = ({
   alt = "Canary",
   className = "",
   loading = "eager",
+  mirrored = false,
   onActionEnd,
-  preloadAllActions = true,
+  paused = false,
   preloadActions,
   reducedMotion = false,
   size = DEFAULT_CANARY_SIZE,
 }) => {
   const normalizedAction = normalizeCanaryAction(action);
   const config = getCanaryActionConfig(normalizedAction);
-  const actionFrames = canaryFrames.filter((frame) => frame.action === normalizedAction);
-  const mountedFrames = preloadAllActions
-    ? canaryFrames
-    : canaryFrames.filter(({ action }) => (
-        action === normalizedAction || preloadActions?.includes(action)
-      ));
+  const staticFrame = reducedMotion || paused;
+  const mountedFrames = canaryFrames.filter(({ action, frameIndex }) => (
+    (action === normalizedAction || (!reducedMotion && preloadActions?.includes(action)))
+      && (frameIndex === 0 || (!reducedMotion && (!paused || action !== normalizedAction)))
+  ));
+  const actionFrames = mountedFrames.filter(({ action }) => action === normalizedAction);
   const [loadedFrames, setLoadedFrames] = useState(() => new Set());
   const isActionReady = actionFrames
     .every((frame) => loadedFrames.has(frame.src));
@@ -65,17 +66,18 @@ const CanarySprite = ({
     && mountedFrames.some(({ src }) => src === lastFrameSrc)
     ? frameState
     : mountedFrames.find((frame) => loadedFrames.has(frame.src)) || {
-        action: preloadAllActions ? "idle" : normalizedAction,
+        action: normalizedAction,
         frameIndex: 0,
       };
   const displayedAction = isActionReady ? normalizedAction : fallbackFrame.action;
   const displayedFrameIndex = isActionReady
-    ? (reducedMotion ? 0 : frameIndex)
+    ? (staticFrame ? 0 : frameIndex)
     : fallbackFrame.frameIndex;
+  const showQuestion = displayedAction === "curious" && displayedFrameIndex === 1;
   const notifyActionEnd = useEffectEvent((completedAction) => onActionEnd?.(completedAction));
 
   useEffect(() => {
-    if (!isActionReady || reducedMotion || config.frames <= 1) {
+    if (!isActionReady || staticFrame || config.frames <= 1) {
       return undefined;
     }
 
@@ -99,7 +101,7 @@ const CanarySprite = ({
     config.loop,
     isActionReady,
     normalizedAction,
-    reducedMotion,
+    staticFrame,
   ]);
 
   return (
@@ -139,10 +141,22 @@ const CanarySprite = ({
             style={{
               imageRendering: "pixelated",
               ...frame.style,
+              scale: mirrored ? "-1 1" : undefined,
+              // Crop the mark baked into this frame so the centered glyph can sit above the bird.
+              clipPath: showQuestion && isVisibleFrame ? "inset(25.4% 0 0)" : undefined,
             }}
           />
         );
       })}
+      {showQuestion && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-full select-none text-center font-sans font-bold not-italic leading-none text-dark dark:text-light"
+          style={{ fontSize: Math.max(10, Math.round(size / 3)) }}
+        >
+          ?
+        </span>
+      )}
     </span>
   );
 };

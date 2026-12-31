@@ -1,15 +1,18 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import CanarySprite from "@/components/Canary/CanarySprite";
 import { ChatBubbleIcon, CollapseIcon } from "@/components/Shared/Icons";
-import CanaryPanel from "./CanaryPanel";
 import CanaryPromptInput from "./CanaryPromptInput";
+import useCanaryMotion, { canaryActions } from "./useCanaryMotion";
 import styles from "./CanaryAssistant.module.css";
 
 const reducedMotionQuery = "(prefers-reduced-motion: reduce)";
 const headerActions = ["idle", "happy"];
+const CanaryPanel = dynamic(() => import("./CanaryPanel"));
+const CanaryFlower = dynamic(() => import("@/components/Canary/CanaryFlower"));
 
 function subscribeToReducedMotion(onChange) {
   const mediaQuery = window.matchMedia(reducedMotionQuery);
@@ -17,7 +20,7 @@ function subscribeToReducedMotion(onChange) {
   return () => mediaQuery.removeEventListener("change", onChange);
 }
 
-export default function NavbarCanary({ label, menuOpen, onOpenPanel }) {
+export default function NavbarCanary({ label, menuOpen, mode, onOpenPanel }) {
   const t = useTranslations("CanaryAssistant");
   const panelId = useId();
   const headerButton = useRef(null);
@@ -37,6 +40,28 @@ export default function NavbarCanary({ label, menuOpen, onOpenPanel }) {
     () => true,
   );
   const showFloating = headerTriggerClipped && !panelOpen && !menuOpen;
+  const headerAction = playingHappy && !reducedMotion ? "happy" : "idle";
+  const {
+    action,
+    waking,
+    flowerPlayDeadline,
+    finishedPlayDeadline,
+    sleepPosition,
+    sleepingWithFlower,
+    edit,
+    interact,
+    clickMascot,
+    endGesture,
+    finishAutomaticWake,
+    rememberSleepPosition,
+    setApproachingFlower,
+    setReturningToCenter,
+  } = useCanaryMotion({
+    mode,
+    panelOpen,
+    reducedMotion,
+    visible: showFloating || panelOpen,
+  });
 
   useEffect(() => {
     const trigger = headerButton.current;
@@ -107,40 +132,63 @@ export default function NavbarCanary({ label, menuOpen, onOpenPanel }) {
   }, [composerOpen, panelOpen, showFloating]);
 
   function expandComposer() {
+    clickMascot();
     nextFocus.current = "input";
     setComposerOpen(true);
   }
 
   function minimizeComposer() {
+    interact();
     nextFocus.current = "composer";
     setComposerOpen(false);
   }
 
   function openPanel() {
+    interact();
     onOpenPanel();
     setPanelOpen(true);
   }
 
   function closePanel({ restoreFocus = true } = {}) {
+    if (restoreFocus) interact();
     nextFocus.current = restoreFocus ? "panel" : null;
     setPanelOpen(false);
   }
 
+  function changeDraft(value) {
+    edit();
+    setDraft(value);
+  }
+
   const launcherCanary = (
-    <CanarySprite alt="" preloadAllActions={false} reducedMotion={reducedMotion} size={24} />
+    <CanarySprite
+      action={action}
+      alt=""
+      className={action === "hop" ? "canary-gesture-hop" : undefined}
+      onActionEnd={endGesture}
+      preloadActions={canaryActions}
+      reducedMotion={reducedMotion}
+      size={24}
+    />
+  );
+  const capsuleFlower = sleepingWithFlower && (
+    <CanaryFlower position={0.05} reducedMotion={reducedMotion} size={20} />
   );
   const composerTrigger = (
-    <button
-      ref={composerButton}
-      type="button"
-      className={`${styles.iconButton} ${styles.launcherButton}`}
-      aria-expanded={false}
-      aria-label={t("expandComposer")}
-      title={t("expandComposer")}
-      onClick={expandComposer}
-    >
-      {launcherCanary}
-    </button>
+    <div className="relative grid shrink-0">
+      {capsuleFlower}
+      <button
+        ref={composerButton}
+        type="button"
+        className={`${styles.iconButton} ${styles.launcherButton} ${styles.mascotButton}`}
+        aria-expanded={false}
+        aria-label={t("expandComposer")}
+        title={t("expandComposer")}
+        onClick={expandComposer}
+      >
+        {launcherCanary}
+      </button>
+    </div>
   );
   const panelTrigger = (
     <button
@@ -166,23 +214,25 @@ export default function NavbarCanary({ label, menuOpen, onOpenPanel }) {
         aria-controls={panelOpen ? panelId : undefined}
         className={`${styles.headerTrigger} inline-flex select-none items-center gap-1.5 whitespace-nowrap rounded-full py-1.5 pl-[7px] pr-3 text-xs font-semibold text-dark dark:text-light`}
         onClick={openPanel}
-        onPointerEnter={(event) => {
-          if (!reducedMotion && event.pointerType !== "touch") setPlayingHappy(true);
+        onPointerOver={(event) => {
+          if (
+            !reducedMotion &&
+            event.pointerType === "mouse" &&
+            !event.currentTarget.contains(event.relatedTarget)
+          ) {
+            setPlayingHappy(true);
+          }
         }}
-        onPointerLeave={() => setPlayingHappy(false)}
-        onFocus={(event) => {
-          if (!reducedMotion && event.currentTarget.matches(":focus-visible")) setPlayingHappy(true);
-        }}
-        onBlur={() => setPlayingHappy(false)}
       >
         <CanarySprite
-          action={!reducedMotion && playingHappy ? "happy" : "idle"}
+          action={headerAction}
           alt=""
-          className="-scale-x-100 lg:!h-[22px] lg:!w-[22px]"
+          className="lg:!h-[22px] lg:!w-[22px]"
+          mirrored
           onActionEnd={() => setPlayingHappy(false)}
-          preloadAllActions={false}
           preloadActions={reducedMotion ? undefined : headerActions}
-          reducedMotion={reducedMotion || headerTriggerClipped}
+          paused={headerAction === "idle"}
+          reducedMotion={reducedMotion}
           size={24}
         />
         {label}
@@ -193,6 +243,7 @@ export default function NavbarCanary({ label, menuOpen, onOpenPanel }) {
           ref={floating}
           data-expanded={composerOpen}
           className={`${styles.floating} fixed z-40 rounded-[1.75rem] ${composerOpen ? "w-[31rem]" : "w-[4.875rem]"}`}
+          onPointerDown={interact}
           onKeyDown={(event) => {
             if (event.key === "Escape" && composerOpen) {
               event.stopPropagation();
@@ -205,8 +256,21 @@ export default function NavbarCanary({ label, menuOpen, onOpenPanel }) {
               compact
               draft={draft}
               inputRef={floatingInput}
-              onDraftChange={setDraft}
-              leading={launcherCanary}
+              onDraftChange={changeDraft}
+              onInputFocus={interact}
+              leading={(
+                <div className="relative grid shrink-0">
+                  {capsuleFlower}
+                  <button
+                    type="button"
+                    className={styles.mascotButton}
+                    aria-label={t("callCanary")}
+                    onClick={clickMascot}
+                  >
+                    {launcherCanary}
+                  </button>
+                </div>
+              )}
             >
               <button
                 type="button"
@@ -229,11 +293,26 @@ export default function NavbarCanary({ label, menuOpen, onOpenPanel }) {
 
       {panelOpen && (
         <CanaryPanel
+          action={action}
+          Flower={CanaryFlower}
+          flowerPlayDeadline={flowerPlayDeadline}
+          finishedPlayDeadline={finishedPlayDeadline}
+          sleepingWithFlower={sleepingWithFlower}
           id={panelId}
           draft={draft}
+          onActionEnd={endGesture}
+          onAutomaticWakeEnd={finishAutomaticWake}
           onClose={closePanel}
-          onDraftChange={setDraft}
+          onDraftChange={changeDraft}
+          onFlowerApproachChange={setApproachingFlower}
+          onInteract={interact}
+          onMascotClick={clickMascot}
+          onReturnChange={setReturningToCenter}
+          onSleepPosition={rememberSleepPosition}
+          onSuggestion={setDraft}
           reducedMotion={reducedMotion}
+          sleepPosition={sleepPosition}
+          waking={waking}
         />
       )}
     </>

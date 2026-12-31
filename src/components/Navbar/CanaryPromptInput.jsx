@@ -9,6 +9,7 @@ export default function CanaryPromptInput({
   inputRef,
   leading,
   onDraftChange,
+  onInputFocus,
 }) {
   const t = useTranslations("CanaryAssistant");
 
@@ -26,6 +27,7 @@ export default function CanaryPromptInput({
         placeholder={t("prompt")}
         value={draft}
         onChange={(event) => onDraftChange(event.target.value)}
+        onFocus={onInputFocus}
       />
       <div className={`flex shrink-0 items-center ${compact ? "gap-1" : "justify-end"}`}>
         <button type="submit" className={styles.sendButton} aria-label={t("send")} disabled>

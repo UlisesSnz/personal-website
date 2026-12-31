@@ -1,5 +1,5 @@
 import MenuFilterControl from "@/components/Shared/MenuFilterControl";
-import { CONTENT_SORT_OPTIONS } from "@/utils/contentSort";
+import { CONTENT_SORT_OPTIONS } from "@/utils/contentSortOptions";
 import { useTranslations } from 'next-intl';
 
 const SortControls = ({
@@ -9,16 +9,10 @@ const SortControls = ({
   query = {},
 }) => {
   const t = useTranslations('Filters');
-  const labelKeys = {
-    'date-desc': 'latest',
-    'date-asc': 'oldest',
-    'name-asc': 'alphabeticalAsc',
-    'name-desc': 'alphabeticalDesc',
-  };
-  const options = CONTENT_SORT_OPTIONS.map((option) => ({
-    ...option,
-    label: t(labelKeys[option.value]),
-    icon: option.value === 'date-desc' ? 'clock' : option.value === 'name-desc' ? 'arrowDown' : 'arrowUp',
+  const options = CONTENT_SORT_OPTIONS.map(({ value, labelKey }) => ({
+    value,
+    label: t(labelKey),
+    icon: value === 'date-desc' ? 'clock' : value === 'name-desc' ? 'arrowDown' : 'arrowUp',
   }));
 
   return (

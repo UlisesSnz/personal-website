@@ -1,12 +1,13 @@
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { Link, permanentRedirect, redirect } from '@/i18n/navigation';
+import { decodePath } from '@/i18n/decodePath';
 import AnimatedText from '@/components/Animations/AnimatedText';
 import PostCard from '@/components/Post/PostCard';
 import Layout from '@/components/Shared/Layout';
 import ContentTypeControls from '@/components/Shared/ContentTypeControls';
 import SortControls from '@/components/Shared/SortControls';
-import { CanaryActionController } from '@/components/Canary';
+import { CanaryPageRegistration } from '@/components/Navbar/CanaryPageContext';
 import {
   getCategories,
   getCategoryBySlug,
@@ -21,7 +22,8 @@ import { buildMetadata, buildTranslatedPathnames } from '@/utils/seoMetadata';
 import { LocalePathRegistration } from '@/components/Navbar/LocalePathContext';
 
 export async function generateMetadata({ params }) {
-  const { locale, posts: requestedSlug } = await params;
+  const { locale, posts } = await params;
+  const requestedSlug = decodePath(posts);
   const { content: category } = await getCategoryBySlug(requestedSlug, locale, { stega: false });
   const t = await getTranslations({ locale, namespace: 'Metadata' });
 
@@ -45,10 +47,11 @@ export async function generateMetadata({ params }) {
 }
 
 export default async function PostsPage({ params, searchParams }) {
-  const [{ locale, posts: requestedSlug }, resolvedSearchParams] = await Promise.all([
+  const [{ locale, posts: slug }, resolvedSearchParams] = await Promise.all([
     params,
     searchParams,
   ]);
+  const requestedSlug = decodePath(slug);
   setRequestLocale(locale);
   const t = await getTranslations('Search');
   const activeSort = normalizeContentSort(resolvedSearchParams?.sort);
@@ -61,7 +64,7 @@ export default async function PostsPage({ params, searchParams }) {
   }
 
   if (category.slug !== requestedSlug) {
-    permanentRedirect({ href: `/search/${category.slug}`, locale });
+    permanentRedirect({ href: { pathname: `/search/${category.slug}`, query: resolvedSearchParams }, locale });
   }
 
   const [categories, recentPosts, postsBySlug] = await Promise.all([
@@ -84,34 +87,32 @@ export default async function PostsPage({ params, searchParams }) {
   return (
     <main className="w-full mb-16 flex flex-col items-center justify-center dark:text-light">
       <LocalePathRegistration pathnames={alternatePathnames} />
+      <CanaryPageRegistration
+        pathname={`/search/${category.slug}`}
+        context={{
+          pageType: 'search',
+          totalCount: posts.length,
+          categoryName: category.name,
+          activeType,
+          activeSort,
+        }}
+      />
       <Layout className="pt-16">
         <AnimatedText
           text={category.name}
           className="mb-8 lg:!text-7xl sm:mb-6 sm:!text-6xl xs:!text-4xl"
         />
-        <div className="mb-12 flex w-full items-center justify-between gap-6 sm:mb-8 sm:gap-3">
-          <CanaryActionController
-            context={{
-              pageType: 'search',
-              totalCount: posts.length,
-              categoryName: category.name,
-              activeType,
-              activeSort,
-            }}
-            className="canary-toolbar flex-1"
+        <div className="mb-12 flex w-full items-center justify-end gap-1 sm:mb-8">
+          <ContentTypeControls
+            activeType={activeType}
+            basePath={`/search/${category.slug}`}
+            query={{ sort: activeSort }}
           />
-          <div className="flex shrink-0 items-center justify-end gap-1">
-            <ContentTypeControls
-              activeType={activeType}
-              basePath={`/search/${category.slug}`}
-              query={{ sort: activeSort }}
-            />
-            <SortControls
-              activeSort={activeSort}
-              basePath={`/search/${category.slug}`}
-              query={{ type: activeType }}
-            />
-          </div>
+          <SortControls
+            activeSort={activeSort}
+            basePath={`/search/${category.slug}`}
+            query={{ type: activeType }}
+          />
         </div>
         <div className="grid grid-cols-12 3xl:grid-cols-[13rem_minmax(0,1fr)] xl:grid-cols-1 gap-y-8 gap-16 3xl:gap-x-8 xl:gap-8 md:gap-x-0 mt-8">
           <div className="col-span-2 3xl:col-span-1">

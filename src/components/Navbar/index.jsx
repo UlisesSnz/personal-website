@@ -110,6 +110,7 @@ const Navbar = ({ englishEnabled = false }) => {
                 <NavbarCanary
                     label={t('askBug')}
                     menuOpen={isOpen}
+                    mode={mode}
                     onOpenPanel={() => setIsOpen(false)}
                 />
                 <button className="hidden flex-col items-center justify-center lg:flex" onClick={handleClick} aria-label={isOpen ? t('closeMenu') : t('openMenu')}>

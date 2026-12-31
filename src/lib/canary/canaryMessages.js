@@ -1,111 +1,38 @@
-import { normalizeCanaryAction } from './canaryActions';
+import { CONTENT_SORT_OPTIONS } from "../../utils/contentSortOptions.js";
 
-export const normalizeCanaryDialogues = (dialogues = []) => {
-  if (!Array.isArray(dialogues)) return [];
+export function getCanaryPageMessage(page, t, tFilters) {
+  if (!page) return null;
 
-  return dialogues
-    .filter((dialogue) => dialogue?.enabled !== false && dialogue?.message)
-    .map((dialogue) => ({
-      _key: dialogue._key,
-      message: dialogue.message,
-      action: normalizeCanaryAction(dialogue.action, 'talk'),
-      trigger: dialogue.trigger || 'auto',
-    }));
-};
+  const { pageType, totalCount, categoryName, activeTags = [], activeType, activeSort, pathname } = page;
+  const category = categoryName || t("categoryFallback");
+  const empty = totalCount === 0;
+  const sort = CONTENT_SORT_OPTIONS.find(({ value }) => value === activeSort);
+  let summary;
 
-export const getCanaryDialoguesForTrigger = (dialogues = [], trigger = 'auto') =>
-  normalizeCanaryDialogues(dialogues).filter((dialogue) => dialogue.trigger === trigger);
-
-export const pickCanaryMessage = (messages = [], seed = 0) => {
-  const availableMessages = messages.filter((message) => message?.message);
-  if (!availableMessages.length) return null;
-
-  return availableMessages[Math.abs(seed) % availableMessages.length];
-};
-
-export const buildCanaryContextMessages = (context = {}, t, formatDate) => {
-  const messages = [];
-  const pageType = context.pageType || 'site';
-  const contentType = context.contentType === 'project' ? t('project') : t('post');
-  const categories = Array.isArray(context.categories) ? context.categories : [];
-  const activeTags = Array.isArray(context.activeTags) ? context.activeTags : [];
-
-  if (pageType === 'blog') {
-    messages.push({
-      message: t('blogCount', { count: context.totalCount ?? 0 }),
-      action: context.totalCount === 0 ? 'alert' : 'talk',
-      trigger: 'auto',
-    });
+  switch (pageType) {
+    case "blog":
+      summary = t("blogCount", { count: totalCount });
+      break;
+    case "projects":
+      summary = t("projectCount", { count: totalCount });
+      break;
+    case "search":
+      summary = empty ? t("searchEmpty", { category }) : t("searchCount", { count: totalCount, category });
+      break;
+    default:
+      return null;
   }
 
-  if (pageType === 'projects') {
-    messages.push({
-      message: t('projectCount', { count: context.totalCount ?? 0 }),
-      action: context.totalCount === 0 ? 'alert' : 'talk',
-      trigger: 'auto',
-    });
-  }
+  const details = [];
+  if (activeTags.length) details.push(t("activeFilter", { tags: activeTags.join(", ") }));
+  if (activeType === "projects") details.push(t("onlyProjects"));
+  if (activeType === "posts") details.push(t("onlyPosts"));
+  if (sort) details.push(t("sortedBy", { sort: tFilters(sort.labelKey) }));
 
-  if (pageType === 'search') {
-    const category = context.categoryName || t('categoryFallback');
-    messages.push({
-      message: context.totalCount === 0
-        ? t('searchEmpty', { category })
-        : t('searchCount', { count: context.totalCount, category }),
-      action: context.totalCount === 0 ? 'alert' : 'talk',
-      trigger: 'auto',
-    });
-  }
-
-  if (pageType === 'detail') {
-    if (context.date) {
-      messages.push({
-        message: t('published', { type: contentType, date: formatDate(context.date) }),
-        action: 'talk',
-        trigger: 'auto',
-      });
-    }
-
-    if (context.estimatedReadingTime) {
-      messages.push({
-        message: t('reading', { minutes: context.estimatedReadingTime }),
-        action: 'talk',
-        trigger: 'onHover',
-      });
-    }
-
-    if (categories.length) {
-      messages.push({
-        message: t('marked', { categories: categories.map(({ name }) => `#${name}`).join(', ') }),
-        action: 'talk',
-        trigger: 'onHover',
-      });
-    }
-  }
-
-  if (pageType === 'notFound') {
-    messages.push({ message: t('notFound'), action: 'glitch', trigger: 'auto' });
-  }
-
-  if (activeTags.length) {
-    messages.push({
-      message: t('activeFilter', { tags: activeTags.join(', ') }),
-      action: 'talk',
-      trigger: 'auto',
-    });
-  }
-
-  if (context.activeType && context.activeType !== 'all') {
-    messages.push({
-      message: t(context.activeType === 'projects' ? 'onlyProjects' : 'onlyPosts'),
-      action: 'talk',
-      trigger: 'auto',
-    });
-  }
-
-  if (context.activeSort) {
-    messages.push({ message: t('sortChanged'), action: 'talk', trigger: 'onHover' });
-  }
-
-  return messages;
-};
+  return {
+    key: JSON.stringify([pathname, pageType, categoryName, totalCount, activeTags, activeType, activeSort]),
+    summary,
+    details,
+    duration: empty ? 4200 : 2600,
+  };
+}

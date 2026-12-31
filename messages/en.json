@@ -27,6 +27,7 @@
     "collapseComposer": "Minimize chat input",
     "openPanel": "Open Bug’s panel",
     "closePanel": "Close Bug’s panel",
+    "callCanary": "Get Bug’s attention",
     "send": "Send message",
     "projects": "What projects has Ulises worked on?",
     "technologies": "What technologies does he use?",
@@ -182,7 +183,7 @@
     "activeFilter": "Active filter: {tags}.",
     "onlyProjects": "I am only looking at projects.",
     "onlyPosts": "I am only looking at posts.",
-    "sortChanged": "The order changed; I am following the trail.",
+    "sortedBy": "Sort order: {sort}.",
     "categoryFallback": "this category",
     "project": "project",
     "post": "post"

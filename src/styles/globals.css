@@ -14,85 +14,6 @@ html[data-capitalize-titles="true"] .site-title {
     text-transform: capitalize;
 }
 
-.canary-stage {
-    position: relative;
-    height: calc(var(--canary-size) + 1.5rem);
-    flex: 1 1 14rem;
-    min-width: min(14rem, 100%);
-    max-width: 100%;
-    overflow: visible;
-}
-
-.canary-locomotion {
-    position: absolute;
-    bottom: 0;
-    width: var(--canary-size);
-    z-index: 1;
-    transition:
-        left var(--canary-travel-duration, 520ms) cubic-bezier(0.33, 1, 0.68, 1),
-        transform var(--canary-travel-duration, 520ms) cubic-bezier(0.33, 1, 0.68, 1);
-    will-change: left, transform;
-}
-
-.canary-bubble-anchor {
-    position: absolute;
-    bottom: 0.85rem;
-    left: calc(var(--canary-bubble-position, var(--canary-position, 0)) * 100%);
-    z-index: 2;
-    max-width: min(30rem, max(12rem, calc(100% - var(--canary-size) - 1rem)));
-    pointer-events: none;
-    transition: left var(--canary-travel-duration, 520ms) cubic-bezier(0.33, 1, 0.68, 1);
-    will-change: left;
-}
-
-.canary-toolbar {
-    align-self: center;
-    min-height: 2.5rem;
-    --canary-toolbar-bubble-offset-y: -0.18rem;
-}
-
-.canary-toolbar .canary-stage {
-    height: 2.5rem;
-    flex: 1 1 10rem;
-    min-width: min(10rem, 100%);
-}
-
-.canary-toolbar .canary-locomotion {
-    top: 50%;
-    bottom: auto;
-    margin-top: calc(var(--canary-size) / -2 - 4px);
-}
-
-.canary-toolbar .canary-bubble-anchor {
-    top: 50%;
-    bottom: auto;
-    max-width: min(18rem, var(--canary-bubble-max-width, calc(100% - var(--canary-size) - 0.75rem)));
-}
-
-.canary-toolbar .canary-bubble-anchor[data-side="right"] {
-    transform: translateX(0.6rem) translateY(calc(-50% + var(--canary-toolbar-bubble-offset-y)));
-}
-
-.canary-toolbar .canary-bubble-anchor[data-side="left"] {
-    transform: translateX(calc(-100% - 0.6rem)) translateY(calc(-50% + var(--canary-toolbar-bubble-offset-y)));
-}
-
-.canary-bubble-anchor[data-side="right"] {
-    transform: translateX(0.75rem);
-}
-
-.canary-bubble-anchor[data-side="left"] {
-    transform: translateX(calc(-100% - 0.75rem));
-}
-
-.canary-hitbox {
-    display: inline-flex;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    padding: 0;
-}
-
 .canary-flower-anchor {
     position: absolute;
     bottom: -0.1rem;
@@ -103,40 +24,6 @@ html[data-capitalize-titles="true"] .site-title {
     transform: translateX(-50%);
     isolation: isolate;
     pointer-events: none;
-}
-
-.canary-flower-anchor[data-sheltering] {
-    z-index: 2;
-}
-
-.canary-flower-art {
-    width: 100%;
-    height: 100%;
-    transform-origin: 50% 30%;
-    clip-path: inset(0);
-    transition:
-        transform 620ms cubic-bezier(0.22, 1, 0.36, 1),
-        clip-path 620ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.canary-flower-anchor[data-sheltering] .canary-flower-art {
-    /* Spread the existing petals into a canopy above the bird, rather than
-       enlarging the leaves and hiding the stem behind its body. */
-    clip-path: inset(0 0 48% 0);
-    transform: translate(calc(var(--canary-shelter-side) * 26px), calc(-20px + var(--canary-shelter-offset-y, 0px))) scale(3.2, 0.8);
-}
-
-.canary-flower-shelter-stem {
-    position: absolute;
-    inset: 0;
-    overflow: visible;
-    transform: translateY(var(--canary-shelter-offset-y, 0px)) scaleX(var(--canary-shelter-side));
-    opacity: 0;
-    transition: opacity 400ms ease;
-}
-
-.canary-flower-anchor[data-sheltering] .canary-flower-shelter-stem {
-    opacity: 1;
 }
 
 .canary-flower-anchor::before,
@@ -188,167 +75,20 @@ html[data-capitalize-titles="true"] .site-title {
 }
 
 .dark .canary-flower-anchor canvas,
-.dark .canary-flower-anchor svg {
+.dark .canary-flower-anchor img {
     filter:
         drop-shadow(0 0 3px rgba(255, 235, 125, 0.48))
         drop-shadow(0 0 6px rgba(88, 230, 217, 0.12));
 }
 
-.canary-toolbar .canary-flower-anchor {
-    top: 50%;
-    bottom: auto;
-    margin-top: calc(var(--canary-flower-size, 42px) / -2 - 2px);
-}
-
 .canary-flower-anchor canvas,
-.canary-flower-anchor svg {
+.canary-flower-anchor img {
     width: 100% !important;
     height: 100% !important;
 }
 
-.canary-gesture {
-    display: block;
-    transform-origin: 50% 100%;
-    will-change: transform;
-}
-
-.canary-rain {
-    position: absolute;
-    top: -52px;
-    height: 96px;
-    overflow: hidden;
-    pointer-events: none;
-    z-index: 3;
-    animation: canary-rain-appear 240ms ease-out both;
-}
-
-.canary-rain-cloud {
-    position: absolute;
-    top: 10px;
-    left: 8%;
-    width: 84%;
-    height: 10px;
-    background: #94a3b8;
-    border-radius: 7px;
-}
-
-.canary-rain-cloud::before {
-    content: "";
-    position: absolute;
-    top: -8px;
-    left: 18%;
-    width: 28%;
-    height: 16px;
-    background: #aab8c8;
-    border-radius: 50% 50% 0 0;
-}
-
-.canary-rain-cloud::after {
-    content: "";
-    position: absolute;
-    top: -4px;
-    right: 12%;
-    width: 22%;
-    height: 9px;
-    background: #aab8c8;
-    border-radius: 50% 50% 0 0;
-}
-
-.canary-rain-drop {
-    position: absolute;
-    top: 22px;
-    width: 2px;
-    height: 5px;
-    background: #60a5ba;
-    opacity: 0;
-    animation: canary-rain-fall 800ms linear infinite;
-}
-
-.canary-rain-drop[data-sheltered] {
-    /* Petals catch the drops; keep the space underneath dry. */
-    animation-name: canary-rain-sheltered;
-}
-
-@keyframes canary-rain-fall {
-    0% { opacity: 0; transform: translateY(0); }
-    15%, 75% { opacity: 0.65; }
-    100% { opacity: 0; transform: translateY(var(--canary-rain-fall-distance, 72px)); }
-}
-
-@keyframes canary-rain-sheltered {
-    0% { opacity: 0; transform: translateY(0); }
-    15%, 60% { opacity: 0.65; }
-    100% { opacity: 0; transform: translateY(var(--canary-rain-sheltered-distance, 16px)); }
-}
-
-@keyframes canary-rain-appear {
-    from { opacity: 0; }
-    to { opacity: 1; }
-}
-
-.canary-facing {
-    display: block;
-    transform: scaleX(var(--canary-facing, 1));
-    transform-origin: 50% 100%;
-    transition: transform 120ms linear;
-}
-
-.canary-gesture-idle {
-    animation: canary-idle 3.2s steps(2, end) infinite;
-}
-
-.canary-gesture-blink {
-    animation: canary-blink 0.55s steps(2, end) both;
-}
-
 .canary-gesture-hop {
     animation: canary-hop 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.canary-gesture-fly {
-    animation: canary-fly 0.52s ease-in-out infinite;
-}
-
-.canary-gesture-sleep {
-    animation: canary-sleep 4s ease-in-out infinite;
-}
-
-.canary-gesture-curious {
-    animation: canary-curious 0.8s ease-in-out both;
-}
-
-.canary-gesture-talk {
-    animation: canary-talk 0.9s steps(2, end) infinite;
-}
-
-.canary-gesture-alert {
-    animation: canary-alert 0.58s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
-}
-
-.canary-gesture-glitch {
-    animation: canary-glitch 0.42s steps(2, end) infinite;
-}
-
-.canary-gesture-happy {
-    animation: canary-happy 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@keyframes canary-idle {
-    0%, 100% {
-        transform: translate3d(0, 0, 0);
-    }
-    50% {
-        transform: translate3d(0, -0.18rem, 0);
-    }
-}
-
-@keyframes canary-blink {
-    0%, 100% {
-        transform: scaleY(1);
-    }
-    50% {
-        transform: scaleY(0.96);
-    }
 }
 
 @keyframes canary-hop {
@@ -360,81 +100,6 @@ html[data-capitalize-titles="true"] .site-title {
     }
     70% {
         transform: translate3d(0, -0.08rem, 0) rotate(1deg);
-    }
-}
-
-@keyframes canary-fly {
-    0%, 100% {
-        transform: translate3d(0, -0.12rem, 0) rotate(-1deg);
-    }
-    50% {
-        transform: translate3d(0, -0.45rem, 0) rotate(2deg);
-    }
-}
-
-@keyframes canary-sleep {
-    0%, 100% {
-        transform: translate3d(0, 0, 0) rotate(0deg);
-    }
-    50% {
-        transform: translate3d(0, 0.15rem, 0) rotate(-1deg);
-    }
-}
-
-@keyframes canary-curious {
-    0%, 100% {
-        transform: translate3d(0, 0, 0) rotate(0deg);
-    }
-    45% {
-        transform: translate3d(0, -0.12rem, 0) rotate(0deg);
-    }
-}
-
-@keyframes canary-talk {
-    0%, 100% {
-        transform: translate3d(0, 0, 0);
-    }
-    50% {
-        transform: translate3d(0, -0.16rem, 0);
-    }
-}
-
-@keyframes canary-alert {
-    0%, 100% {
-        transform: translate3d(0, 0, 0);
-    }
-    15%, 45%, 75% {
-        transform: translate3d(-0.35rem, -0.15rem, 0) rotate(-5deg);
-    }
-    30%, 60%, 90% {
-        transform: translate3d(0.35rem, -0.15rem, 0) rotate(5deg);
-    }
-}
-
-@keyframes canary-glitch {
-    0% {
-        transform: translate3d(0, 0, 0) skewX(0deg);
-    }
-    25% {
-        transform: translate3d(0.45rem, -0.2rem, 0) skewX(8deg);
-    }
-    50% {
-        transform: translate3d(-0.35rem, 0.15rem, 0) skewX(-7deg);
-    }
-    75% {
-        transform: translate3d(0.25rem, -0.35rem, 0) skewX(4deg);
-    }
-    100% {
-        transform: translate3d(0, 0, 0) skewX(0deg);
-    }
-}
-
-@keyframes canary-happy {
-    0%, 100% {
-        transform: translate3d(0, 0, 0) scale(1);
-    }
-    35% {
-        transform: translate3d(0, -0.45rem, 0) scale(1.02);
     }
 }
 
@@ -483,73 +148,11 @@ html[data-capitalize-titles="true"] .site-title {
     }
 }
 
-@media (max-width: 1023px) {
-    /* Fit the decorative shower inside the existing heading/toolbar gap. */
-    .canary-toolbar {
-        --canary-shelter-offset-y: 6px;
-    }
-
-    .canary-rain {
-        top: -30px;
-        height: 74px;
-        --canary-rain-fall-distance: 56px;
-        --canary-rain-sheltered-distance: 10px;
-    }
-
-    .canary-rain-cloud {
-        top: 2px;
-        transform: scaleY(0.55);
-        transform-origin: 50% 100%;
-    }
-
-    .canary-rain-drop {
-        top: 14px;
-        height: 3px;
-    }
-}
-
-@media (max-width: 639px) {
-    .canary-stage {
-        width: 100%;
-        min-width: 100%;
-    }
-
-    .canary-toolbar .canary-bubble-anchor {
-        max-width: min(11rem, var(--canary-bubble-max-width, calc(100% - var(--canary-size) - 0.5rem)));
-    }
-}
-
 @media (prefers-reduced-motion: reduce) {
-    .canary-rain {
-        display: none;
-    }
-
     .language-star {
         animation: none !important;
         opacity: 0.78;
         transform: none !important;
-    }
-
-    .canary-locomotion {
-        transition: none !important;
-    }
-
-    .canary-bubble-anchor {
-        transition: none !important;
-    }
-
-    .canary-gesture {
-        animation: none !important;
-        transform: none !important;
-    }
-
-    .canary-facing {
-        transition: none !important;
-    }
-
-    .canary-flower-art,
-    .canary-flower-shelter-stem {
-        transition: none !important;
     }
 
     .dark .canary-flower-anchor::before {
