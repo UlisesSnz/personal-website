@@ -61,7 +61,7 @@ function chatRequest(signal, { locale = "es", text = "Hola", history = [] } = {}
   });
 }
 
-function mockProvider(t, respond, personality = null, readContent, route = "other") {
+function mockProvider(t, respond, personality = null, readContent, route = "other", classify) {
   return t.mock.method(globalThis, "fetch", async (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
@@ -72,19 +72,34 @@ function mockProvider(t, respond, personality = null, readContent, route = "othe
       return Response.json({ result: personality });
     }
     assert.equal(url.hostname, "api.cloudflare.com");
-    const { tool_choice: toolChoice, parallel_tool_calls: parallelToolCalls, tools, messages } = await request.clone().json();
-    if (toolChoice === "required") {
+    const { parallel_tool_calls: parallelToolCalls, tools, messages } = await request.clone().json();
+    const toolName = tools?.[0]?.function.name;
+    if (toolName === "classify_turn") {
       assert.equal(tools.length, 1);
-      assert.equal(tools[0].function.name, "get_site_context");
       assert.equal(parallelToolCalls, false);
-      const args = typeof route === "function" ? route(messages) : route;
-      const calls = (Array.isArray(args) ? args : [args]).map((arg, index) => ({
-        index,
-        id: index === 0 ? "site-context-test" : `site-context-test-${index}`,
-        type: "function",
-        function: { name: "get_site_context", arguments: JSON.stringify(typeof arg === "string" ? { topic: arg } : arg) },
-      }));
-      return modelReply(modelChunk({ tool_calls: calls }, "tool_calls"));
+      assert.deepEqual(messages.map(({ role }) => role), ["system", "user"]);
+      const latest = messages.at(-1).content;
+      const intent = classify ? classify(latest) : { intent: "request", request: latest };
+      return intent instanceof Response ? intent : modelToolReply(toolName, "turn-test", [intent]);
+    }
+    if (toolName === "get_site_context") {
+      assert.equal(tools.length, 1);
+      assert.equal(parallelToolCalls, false);
+      const classification = messages.find(({ tool_call_id }) => tool_call_id === "turn-test");
+      const { request: approvedRequest } = JSON.parse(classification.content);
+      const history = messages.filter(({ role, tool_calls }) => role !== "tool" && !tool_calls);
+      const args = typeof route === "function" ? route(history) : route;
+      if (args instanceof Response) return args;
+      const inputs = (Array.isArray(args) ? args : [args]).map((arg) => {
+        const turn = typeof arg === "string" ? { topic: arg } : arg;
+        return {
+          action: turn.topic === "other" ? "converse" : "lookup",
+          request: approvedRequest,
+          ...turn,
+          topic: turn.topic === "other" ? "none" : turn.topic,
+        };
+      });
+      return modelToolReply(toolName, "site-context-test", inputs);
     }
     return respond(request);
   });
@@ -99,13 +114,23 @@ function modelReply(chunks) {
   return new Response(chunks + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
 }
 
+function modelToolReply(name, id, inputs) {
+  const toolCalls = inputs.map((input, index) => ({
+    index,
+    id: index === 0 ? id : `${id}-${index}`,
+    type: "function",
+    function: { name, arguments: JSON.stringify(input) },
+  }));
+  return modelReply(modelChunk({ tool_calls: toolCalls }, "tool_calls"));
+}
+
 function replyWithTool(t, topic, reply, readContent) {
   t.mock.method(console, "info", () => {});
   const results = [];
   mockProvider(t, async (request) => {
     const { messages } = await request.json();
-    const result = messages.find(({ role }) => role === "tool");
-    assert.equal(result.tool_call_id, "site-context-test");
+    const result = messages.find(({ tool_call_id }) => tool_call_id === "site-context-test");
+    assert.equal(result.role, "tool");
     results.push(JSON.parse(result.content));
     return modelReply(modelChunk({ content: reply }, "stop"));
   }, null, readContent, topic);
@@ -165,7 +190,11 @@ test("production live mode streams a reply with the published personality", asyn
     });
   }, { identity: "Canario virtual del sitio.", personality: "Curioso y cercano." });
 
-  const response = await streamAgentChat(chatRequest());
+  const history = [
+    { id: "u1", role: "user", parts: [{ type: "text", text: "¿Quién eres?" }] },
+    { id: "a1", role: "assistant", parts: [{ type: "text", text: "Soy Bug, el canario del sitio." }] },
+  ];
+  const response = await streamAgentChat(chatRequest(undefined, { history }));
   assert.equal(response.status, 200);
   assert.match(await response.text(), /"delta":"Hola"/);
   const instructions = gatewayBody.messages.find((message) => message.role === "system")?.content;
@@ -175,6 +204,8 @@ test("production live mode streams a reply with the published personality", asyn
   assert.match(instructions, /Character description: Canario virtual del sitio\./);
   assert.match(instructions, /Personality: Curioso y cercano\./);
   assert.match(instructions, /Answer concisely in Spanish/);
+  assert.ok(gatewayBody.messages.some(({ role, content }) => role === "user" && content === "¿Quién eres?"));
+  assert.ok(gatewayBody.messages.some(({ role, content }) => role === "assistant" && content === "Soy Bug, el canario del sitio."));
   assert.equal(gatewayBody.max_tokens, 1024);
   assert.equal(gatewayBody.parallel_tool_calls, false);
   assert.deepEqual(gatewayBody.chat_template_kwargs, { enable_thinking: false });
@@ -185,26 +216,30 @@ test("production live mode streams a reply with the published personality", asyn
   assert.ok(outcome.durationMs >= 0);
 });
 
-test("standalone questions about Bug's time on the site and acknowledgments do not reuse an earlier topic", async (t) => {
+test("classifies reactions and current conversational questions without reopening the conversation's topic", async (t) => {
   t.mock.method(console, "info", () => {});
-  const network = t.mock.method(globalThis, "fetch", () => assert.fail("A conversational reply does not need a site read or a model call"));
   process.env.ENGLISH_ENABLED = "true";
+  const articleNotice = "Todavía no hay un artículo publicado sobre cómo me construyeron.";
   const history = [
     { id: "topic", role: "user", parts: [{ type: "text", text: "¿Cómo te construyeron?" }] },
-    { id: "reply", role: "assistant", parts: [{ type: "text", text: "Todavía no hay un artículo publicado sobre cómo me construyeron." }] },
+    { id: "reply", role: "assistant", parts: [{ type: "text", text: articleNotice }] },
   ];
-  for (const [locale, text, expected] of [
-    ["es", "Llevas mucho tiempo aqui?", /No tengo una fecha confirmada/],
-    ["es", "¿Desde cuándo estás aquí?", /No tengo una fecha confirmada/],
-    ["es", "Entiendo no te preocupes", /Aquí estoy si necesitas algo más/],
-    ["es", "Esta bien", /Aquí estoy si necesitas algo más/],
-    ["es", "Bueno, esta bien", /Aquí estoy si necesitas algo más/],
-    ["es", "Ah, perfecto, gracias 👍", /Aquí estoy si necesitas algo más/],
-    ["es", "Gracias por explicarme cómo te crearon.", /Aquí estoy si necesitas algo más/],
-    ["en", "How long have you been on this site?", /don't have a confirmed date/],
-    ["en", "Got it, no worries!", /I'm here if you need anything else/],
-    ["en", "Alright, that's fine", /I'm here if you need anything else/],
-  ]) {
+  const turns = [
+    ["es", "Esta bien", "acknowledge", /Aquí estoy si necesitas algo más/],
+    ["es", "Bueno, esta bien", "acknowledge", /Aquí estoy si necesitas algo más/],
+    ["es", "Con eso me doy por enterado", "acknowledge", /Aquí estoy si necesitas algo más/],
+    ["es", "Gracias por explicarme cómo te crearon.", "acknowledge", /Aquí estoy si necesitas algo más/],
+    ["es", "👍", "acknowledge", /Aquí estoy si necesitas algo más/],
+    ["es", "Llevas mucho tiempo aqui?", "time_on_site", /No tengo una fecha confirmada/],
+    ["en", "Much appreciated, that'll do for now", "acknowledge", /I'm here if you need anything else/],
+    ["en", "When did you join this website?", "time_on_site", /don't have a confirmed date/],
+  ];
+  const classify = t.mock.fn((latest) => ({ intent: turns.find(([, text]) => text === latest)[2], request: "" }));
+  const network = mockProvider(t, () => assert.fail("A conversational action needs no second model call"), null,
+    () => assert.fail("A conversational action needs no content read"),
+    () => assert.fail("A conversational action never enters site routing"), classify);
+
+  for (const [locale, text, , expected] of turns) {
     const response = await streamAgentChat(chatRequest(undefined, { locale, text, history }));
     const stream = await response.text();
     assert.equal(response.status, 200);
@@ -212,7 +247,89 @@ test("standalone questions about Bug's time on the site and acknowledgments do n
     assert.match(stream, /"finishReason":"stop"/);
     assert.doesNotMatch(stream, /source-url|data-recommendation|artículo publicado/);
   }
-  assert.equal(network.mock.callCount(), 0);
+  assert.equal(classify.mock.callCount(), turns.length);
+  assert.equal(network.mock.callCount(), turns.length);
+});
+
+test("closing a topic never reaches its site lookup", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const network = mockProvider(t, () => assert.fail("Unexpected generated reply"), null,
+    () => assert.fail("Unexpected Sanity read"), () => assert.fail("Unexpected topic routing"),
+    () => ({ intent: "acknowledge", request: "" }));
+
+  const exchanges = [
+    ["¿Qué proyectos hizo?", "Hizo el portafolio.", "Eso me aclara lo de los proyectos."],
+    ["¿Qué herramientas usa Ulises?", "Usa Next.js.", "Gracias por contarme qué herramientas usa."],
+    ["¿Dónde puedo escribirle?", "En la página de contacto.", "Ya sé dónde escribirle, gracias."],
+    ["¿Cómo te hicieron?", "Todavía no hay un artículo publicado.", "Bueno, esta bien"],
+    ["¿Dónde estudió Ulises?", "Estudió en la universidad.", "Con eso me queda claro lo de sus estudios."],
+    ["¿Qué puedo leer sobre Next.js?", "Hay una guía de rutas.", "Me guardo la guía para otro día."],
+  ];
+  for (const [question, answer, text] of exchanges) {
+    const history = [
+      { id: "previous-question", role: "user", parts: [{ type: "text", text: question }] },
+      { id: "previous-answer", role: "assistant", parts: [{ type: "text", text: answer }] },
+    ];
+    const stream = await (await streamAgentChat(chatRequest(undefined, { history, text }))).text();
+    assert.match(stream, /Aquí estoy si necesitas algo más/);
+    assert.doesNotMatch(stream, /source-url|data-recommendation/);
+    assert.ok(!stream.includes(answer));
+  }
+  assert.equal(network.mock.callCount(), exchanges.length);
+});
+
+test("a declined recommendation and an acknowledgment leave a new contact request in control", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const readContent = t.mock.fn(() => assert.fail("Contact requires no Sanity lookup"));
+  const text = "No quiero que me recomiendes proyectos. Gracias. ¿Dónde puedo contactar a Ulises?";
+  const request = "donde puedo contactar a Ulises";
+  mockProvider(t, () => assert.fail("Contact has a server reply"), null, readContent,
+    () => ({ topic: "contact", request: "¿Dónde puedo contactar a Ulises?" }),
+    () => ({ intent: "request", request }));
+
+  const stream = await (await streamAgentChat(chatRequest(undefined, { text }))).text();
+  assert.match(stream, /correo público/);
+  assert.match(stream, /"url":"\/es\/contact"/);
+  assert.doesNotMatch(stream, /data-recommendation/);
+  assert.equal(readContent.mock.callCount(), 0);
+});
+
+test("a new portfolio question can leave the preceding recommendation behind", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const history = [{ id: "recommendation", role: "user", parts: [{ type: "text", text: "Recomiéndame artículos de Next.js." }] }];
+  const text = "Ya no quiero recomendaciones sobre Next.js. ¿Y proyectos?";
+  const portfolio = { _id: "portfolio", _type: "project", name: "Portafolio", slug: { current: "portafolio" }, readyToPublish: true };
+  mockProvider(t, () => modelReply(modelChunk({ content: "Ulises hizo el Portafolio." }, "stop")), null,
+    queryFixture([portfolio]), "projects", () => ({ intent: "request", request: "¿Y proyectos?" }));
+
+  const stream = await (await streamAgentChat(chatRequest(undefined, { history, text }))).text();
+  assert.match(stream, /"type":"source-url","sourceId":"\/es\/projects\/portafolio"/);
+  assert.doesNotMatch(stream, /data-recommendation/);
+});
+
+test("missing or invalid intent and routing calls fall back without looking up site content", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const useRequest = { intent: "request", request: "¿Qué tecnologías usa?" };
+  const cases = [
+    ["missing intent tool call", () => modelReply(modelChunk({ content: "Internal classification text" }, "stop"))],
+    ["intent without required request", () => ({ intent: "acknowledge" })],
+    ["conflicting intents", () => modelToolReply("classify_turn", "turn-test", [useRequest, { intent: "acknowledge", request: "" }])],
+    ["out-of-stage lookup", () => modelToolReply("get_site_context", "early-lookup", [{ action: "lookup", topic: "technologies", request: useRequest.request }])],
+    ["missing routing tool call", () => useRequest, () => modelReply(modelChunk({ content: "Internal routing text" }, "stop"))],
+    ["different request", () => useRequest, { topic: "construction", request: "¿Cómo te crearon?" }],
+    ["incompatible fields", () => useRequest, { topic: "technologies", contentType: "article" }],
+  ];
+  for (const [label, classify, route] of cases) {
+    await t.test(label, async (subtest) => {
+      mockProvider(subtest, () => assert.fail("Unexpected generated reply"), null,
+        () => assert.fail("Invalid input cannot read Sanity"), route, classify);
+      const response = await streamAgentChat(chatRequest(undefined, { text: useRequest.request }));
+      const stream = await response.text();
+      assert.match(stream, /¿Qué te gustaría saber sobre el sitio\?/);
+      assert.match(stream, /"finishReason":"stop"/);
+      assert.doesNotMatch(stream, /Internal (classification|routing) text|article_pending|source-url|data-recommendation|"type":"error"/);
+    });
+  }
 });
 
 test("a stale construction tool choice only reads the article for a new request about Bug", async (t) => {
@@ -227,7 +344,17 @@ test("a stale construction tool choice only reads the article for a new request 
     assert.match(query, /text::semanticSimilarity/);
     return Response.json({ result: [] });
   });
-  const toolResults = replyWithTool(t, "construction", "Estoy aquí si tienes otra pregunta.", readArticle);
+  const route = (messages) => {
+    assert.ok(messages.some(({ role, content }) => role === "assistant" && content === articleNotice));
+    const text = messages.at(-1).content;
+    const request = text.startsWith("¿Y") ? text : "¿Cómo te construyeron?";
+    return { action: "lookup", topic: "construction", request };
+  };
+  const generateReply = t.mock.fn(() => assert.fail("These outcomes already have a server reply"));
+  mockProvider(t, generateReply, null, readArticle, route, (text) => ({
+    intent: "request",
+    request: text.endsWith("¿Qué tecnologías usa Ulises?") ? "¿Qué tecnologías usa Ulises?" : text,
+  }));
 
   for (const text of [
     "Comprendido, ya quedó claro el asunto.",
@@ -235,23 +362,17 @@ test("a stale construction tool choice only reads the article for a new request 
   ]) {
     const response = await streamAgentChat(chatRequest(undefined, { text, history }));
     const stream = await response.text();
-    assert.match(stream, /Estoy aquí si tienes otra pregunta/);
+    assert.match(stream, /¿Qué te gustaría saber sobre el sitio\?/);
     assert.doesNotMatch(stream, /Todavía no hay un artículo publicado|source-url/);
-    assert.deepEqual(toolResults.at(-1), { topic: "other", status: "out_of_scope" });
   }
   assert.equal(readArticle.mock.callCount(), 0);
 
-  for (const text of [
-    "¿Y qué librerías usaron?",
-    "Bueno, está bien. ¿Ya publicaron el artículo?",
-    "Cuéntame cómo te programaron",
-    "Gracias por explicarme. Ahora dime cómo te construyeron.",
-  ]) {
+  for (const text of ["¿Y qué librerías usaron?", "¿Y ya publicaron el artículo?"]) {
     const response = await streamAgentChat(chatRequest(undefined, { text, history }));
     assert.match(await response.text(), /Todavía no hay un artículo publicado/, text);
   }
-  assert.equal(readArticle.mock.callCount(), 4);
-  assert.equal(toolResults.length, 2);
+  assert.equal(readArticle.mock.callCount(), 2);
+  assert.equal(generateReply.mock.callCount(), 0);
 });
 
 test("project sources match the public list and tool output stays on the server", async (t) => {
@@ -295,7 +416,7 @@ test("a request for follow-up questions keeps the factual technology answer ahea
   ] };
   const readContent = t.mock.fn(queryFixture([profile, { ...profile, _id: "profile-en", language: "en" }]));
   const generateReply = t.mock.fn(() => assert.fail("The verified skills and follow-up questions are rendered together on the server"));
-  mockProvider(t, generateReply, null, readContent, "recommendations");
+  mockProvider(t, generateReply, null, readContent, "technologies");
 
   for (const [locale, text, nextQuestion] of [
     ["es", "¿Con qué tecnologías trabaja Ulises? Para terminar, sugiere qué más puedo preguntarte acerca del sitio.", "¿En qué proyectos ha usado estas tecnologías?"],

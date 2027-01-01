@@ -1,9 +1,13 @@
 import "server-only";
 
 import { jsonSchema, tool } from "ai";
+import { MAX_CHAT_MESSAGE_LENGTH } from "@/agent/chat-messages";
 import { getPublishedAbout, getPublishedBugProjects, getPublishedBugSkills, searchPublishedAbout, searchPublishedArticles, searchPublishedContent } from "@/sanity/lib/bug-content";
 
-const topics = ["projects", "technologies", "contact", "construction", "about", "recommendations", "other"];
+const topics = ["projects", "technologies", "contact", "construction", "about", "recommendations"];
+const intents = ["acknowledge", "greet", "time_on_site", "request", "clarify"];
+const contextActions = ["converse", "lookup", "clarify"];
+const routeFields = ["action", "topic", "request", "query", "contentType", "section"];
 const contentTypes = ["article", "project", "both"];
 const aboutSections = ["all", "profile", "experience", "education", "theme"];
 const readTimeout = 3000;
@@ -32,6 +36,10 @@ const constructionSearch = {
 
 const directReplies = {
   es: {
+    acknowledge: "¡De acuerdo! Aquí estoy si necesitas algo más.",
+    greet: "¡Hola! Soy Bug. ¿Qué te gustaría saber sobre Ulises o el sitio?",
+    time_on_site: "No tengo una fecha confirmada de cuándo llegué al sitio.",
+    clarification_needed: "¿Qué te gustaría saber sobre el sitio?",
     contact: "Puedes escribirle a Ulises desde la página de Contacto. Ahí encontrarás su correo público y un formulario.",
     article_pending: "Todavía no hay un artículo publicado en español sobre cómo me construyeron.",
     unavailable: "No pude consultar la fuente en este momento. Inténtalo de nuevo en un momento.",
@@ -41,6 +49,10 @@ const directReplies = {
     recommendations: "Estas recomendaciones pueden ayudarte a explorar ese tema.",
   },
   en: {
+    acknowledge: "Got it! I'm here if you need anything else.",
+    greet: "Hi! I'm Bug. What would you like to know about Ulises or the site?",
+    time_on_site: "I don't have a confirmed date for when I joined the site.",
+    clarification_needed: "What would you like to know about the site?",
     contact: "You can reach Ulises through the Contact page, where you'll find his public email and a contact form.",
     article_pending: "There isn't a published article in English about how I was built yet.",
     unavailable: "I couldn't check the source right now. Please try again in a moment.",
@@ -51,68 +63,12 @@ const directReplies = {
   },
 };
 
-const conversationalReplies = {
-  es: {
-    acknowledgment: /^(?:(?:ah|ok|vale|bueno|esta bien|todo bien|perfecto|listo|entiendo|entendido|de acuerdo|no te preocupes|no hay problema|muchas gracias|gracias)(?: |$))+$/,
-    thanksForExplanation: /^(?:muchas )?gracias por (?:explicar\w*|contar\w*|aclarar\w*|responder\w*)\b/,
-    acknowledgmentReply: "¡De acuerdo! Aquí estoy si necesitas algo más.",
-    tenure: /^(?:llevas (?:mucho tiempo|mucho|tiempo)|cuanto (?:tiempo )?llevas|desde cuando estas|cuando llegaste) (?:aqui|(?:en|a) (?:este sitio(?: web)?|esta (?:web|pagina)))$/,
-    tenureReply: "No tengo una fecha confirmada de cuándo llegué al sitio.",
-  },
-  en: {
-    acknowledgment: /^(?:(?:ah|ok|okay|all right|alright|that s fine|sounds good|i understand|i see|got it|no worries|no problem|thank you|thanks)(?: |$))+$/,
-    thanksForExplanation: /^(?:thank you|thanks) for (?:explaining|telling|clarifying|answering)\b/,
-    acknowledgmentReply: "Got it! I'm here if you need anything else.",
-    tenure: /^(?:(?:how long have you been|when did you arrive) (?:here|on this (?:site|website))|when did you join this (?:site|website))$/,
-    tenureReply: "I don't have a confirmed date for when I joined the site.",
-  },
-};
-
 function shortText(value, limit) {
   return typeof value === "string" ? value.trim().slice(0, limit) : "";
 }
 
 function foldText(value) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-}
-
-function conversationalText(text) {
-  return foldText(text).replace(/[\p{P}\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\s]+/gu, " ").trim();
-}
-
-function getRequests(locale, text) {
-  const requestStart = /¿|(?:^|[.!?,;]|\b(?:pero|but)\s+)\s*(?:(?:y|and|ya|ahora|tambien|ademas|now|also)\s+)?(?:como|quien|que|con que|cuanto|cuando|donde|cual|hay|publicaron|salio|cuentame|dime|explicame|hablame|quiero|quisiera|me gustaria|puedes|podrias|how|who|what|when|where|which|is|can|could|did|tell me|explain|i want|i'd like)\b/;
-  const requests = [];
-  for (const { segment } of sentences[locale].segment(text)) {
-    const start = segment.search(requestStart);
-    if (start >= 0) requests.push(segment.slice(start));
-  }
-  return requests;
-}
-
-function isAcknowledgment(locale, text) {
-  const rules = conversationalReplies[locale];
-  if (rules.acknowledgment.test(conversationalText(text))) return true;
-
-  const folded = foldText(text).trim();
-  return rules.thanksForExplanation.test(folded) && getRequests(locale, folded).length === 0;
-}
-
-export function getConversationalReply(locale, text) {
-  const rules = conversationalReplies[locale];
-  if (isAcknowledgment(locale, text)) return rules.acknowledgmentReply;
-  if (rules.tenure.test(conversationalText(text))) return rules.tenureReply;
-}
-
-function canReadConstruction(locale, latest, previous) {
-  const implementation = /\b(?:constru\w*|crea\w*|creo|program\w*|disen\w*|desarroll\w*|implement\w*|funciona\w*|hacerte|hizo|hicieron|hech\w*|built|build\w*|creat\w*|develop\w*|design\w*|made|make)\b/;
-  const mascot = /\b(?:bug|mascota|canario|asistente|chatbot|te|tu|hacerte|you|your|mascot|canary|assistant)\b/;
-  const followUp = /\b(?:articulo|post|public\w*|codigo|lenguaje\w*|libreria\w*|biblioteca\w*|herramienta\w*|tecnolog\w*|framework\w*|stack|sprites?|article|code|librar\w*|tools?|technolog\w*|language\w*)\b/;
-  const requests = getRequests(locale, latest);
-  const isDirect = (request) => implementation.test(request) && mascot.test(request);
-  return requests.some(isDirect)
-    || Boolean(previous && requests.some((request) => followUp.test(request) && !/\bulises\b/.test(request))
-      && getRequests(locale, foldText(previous)).some(isDirect));
 }
 
 function searchWords(text) {
@@ -130,36 +86,6 @@ function asksForFollowUpQuestions(value) {
   const asksWhatToAsk = /\b(?:que(?: mas| otras cosas)? (?:puedo|podria|deberia) preguntar(?:te)?|what(?: else| (?:other )?questions)? (?:can|could|should) i ask)\b/;
   const asksForQuestions = /\b(?:recomiend\w*|recomendar\w*|sugier\w*|recommend\w*|suggest\w*) (?:(?:algunas|otras|un par de|a few|some|other) )?(?:preguntas|questions)\b/;
   return asksWhatToAsk.test(value) || asksForQuestions.test(value);
-}
-
-function isTechnologyQuestion(value) {
-  const spanish = /(?:^|[.!?;])\s*¿?(?:con )?que (?:tecnologias|herramientas|lenguajes(?: de programacion)?) (?:trabaja|usa|utiliza|maneja|domina)\b/;
-  const english = /(?:^|[.!?;])\s*what (?:technologies|tools|programming languages) does (?:ulises|he) (?:use|work with|know)\b/;
-  return spanish.test(value) || english.test(value);
-}
-
-function isRecommendationRequest(text) {
-  const value = foldText(text);
-  if (asksForFollowUpQuestions(value)) return false;
-  return /\b(?:recomiend\w*|recomendar\w*|recommend\w*|sugier\w*|suggest\w*)\b/.test(value)
-    && !/\b(?:no (?:me )?(?:recomiend\w*|recomendar\w*|sugier\w*)|(?:don't|do not) (?:recommend|suggest))\b/.test(value);
-}
-
-function recommendationRequest(messages) {
-  const latest = foldText(messages.at(-1).parts[0].text);
-  const followUp = latest.match(/^[¿]?\s*(?:y|and|what about)\s+(?:(?:los|las|the)\s+)?(proyectos?|projects?|posts?|articulos?|articles?)\s*[?.!]*\s*$/);
-  if (followUp) {
-    const previous = messages.slice(0, -1).findLast(({ role }) => role === "user");
-    if (previous && isRecommendationRequest(previous.parts[0].text)) {
-      return { type: followUp[1].startsWith("pro") ? "project" : "article", query: searchWords(previous.parts[0].text).slice(0, 12).join(" "), followUp: true };
-    }
-  }
-
-  if (!isRecommendationRequest(latest)) return null;
-  const projects = /\b(?:proyectos?|projects?)\b/.test(latest);
-  const articles = /\b(?:posts?|articulos?|articles?)\b/.test(latest);
-  const type = projects && articles ? "both" : projects ? "project" : articles ? "article" : undefined;
-  return { type, query: searchWords(latest).slice(0, 12).join(" ") };
 }
 
 function contentSource(locale, section, document) {
@@ -341,9 +267,42 @@ async function readContext({ topic, query, section, contentType }, locale, signa
       const recommendations = recommendationsFor(documents, locale, query, 3);
       return recommendations.length ? { status: "available", recommendations } : { status: "no_recommendations" };
     }
-    case "other":
-      return { status: "out_of_scope" };
   }
+}
+
+async function resolveTurn(input, locale, signal) {
+  switch (input.action) {
+    case "converse":
+      return { topic: "other", status: "out_of_scope" };
+    case "clarify":
+      return { status: "clarification_needed" };
+    case "lookup":
+      return readContext(input, locale, signal);
+  }
+}
+
+function hasOnlyFields(value, fields) {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    && Object.keys(value).every((key) => fields.includes(key));
+}
+
+function invalidInput(message) {
+  return { success: false, error: new Error(message) };
+}
+
+function requestText(value) {
+  return foldText(normalizedText(value)).replace(/^[¿?¡!.,:;"'“”«»\s]+|[¿?¡!.,:;"'“”«»\s]+$/g, "");
+}
+
+function recommendationFollowUp(previousMessage, request) {
+  const type = requestText(request).match(/^(?:y|and|what about)\s+(?:(?:los|las|the)\s+)?(proyectos?|projects?|posts?|articulos?|articles?)$/)?.[1];
+  const previous = requestText(previousMessage);
+  if (!type || !/^(?:recomiend\w*|sugier\w*|recommend|suggest)\b/.test(previous) || asksForFollowUpQuestions(previous)) return undefined;
+
+  return {
+    query: searchWords(previousMessage).slice(0, 12).join(" "),
+    contentType: type.startsWith("pro") ? "project" : "article",
+  };
 }
 
 export function createSiteContext(locale, messages) {
@@ -351,42 +310,95 @@ export function createSiteContext(locale, messages) {
   const recommendations = new Map();
   const reads = new Map();
   const results = new Map();
-  const requestedRecommendation = recommendationRequest(messages);
-  const latest = foldText(messages.at(-1).parts[0].text);
-  const previous = messages.slice(0, -1).findLast(({ role, parts }) => role === "user"
-    && !isAcknowledgment(locale, parts[0].text))?.parts[0].text;
-  const wantsFollowUpQuestions = asksForFollowUpQuestions(latest);
-  const asksTechnologiesFirst = wantsFollowUpQuestions && isTechnologyQuestion(latest);
+  const decisions = [];
+  const currentText = requestText(messages.at(-1).parts[0].text);
+  const previousUserText = messages.slice(0, -1).findLast(({ role }) => role === "user")?.parts[0].text;
+  const wantsFollowUpQuestions = asksForFollowUpQuestions(currentText);
+  const getDecision = () => decisions.length === 1 ? decisions[0] : undefined;
 
-  const siteTool = tool({
-    description: "Read published site context. Choose about for Ulises's biography, work or studies; recommendations for content to read or explore; projects for a general portfolio list; technologies for his skills; contact; construction specifically for how Bug was built; or other for greetings and unrelated questions.",
+  const turnTool = tool({
+    description: "Classify the intent of the visitor's current message before consulting earlier turns.",
     inputSchema: jsonSchema({
       type: "object",
       properties: {
-        topic: { type: "string", enum: topics },
+        intent: { type: "string", enum: intents },
+        request: { type: "string", maxLength: MAX_CHAT_MESSAGE_LENGTH, description: "Verbatim span of the visitor's request. Empty for other intents." },
+      },
+      required: ["intent", "request"],
+      additionalProperties: false,
+    }, {
+      validate(value) {
+        if (!hasOnlyFields(value, ["intent", "request"]) || !intents.includes(value.intent)
+          || typeof value.request !== "string" || value.request.length > MAX_CHAT_MESSAGE_LENGTH) {
+          return invalidInput("Invalid visitor intent.");
+        }
+
+        const request = normalizedText(value.request);
+        const phrase = requestText(request);
+        const isQuoted = phrase && new RegExp(`(?<![\\p{L}\\p{N}])${RegExp.escape(phrase)}(?![\\p{L}\\p{N}])`, "u").test(currentText);
+        if (value.intent === "request" ? !isQuoted : value.request !== "") {
+          return invalidInput("The request must come from the current message.");
+        }
+        return { success: true, value: { intent: value.intent, request } };
+      },
+    }),
+    execute(input) {
+      decisions.push(input);
+      return input;
+    },
+  });
+
+  const siteTool = tool({
+    description: "Resolve the request identified by classify_turn. Use earlier turns to resolve genuine references, including the topic of a recommendation when the visitor changes the type of content.",
+    inputSchema: jsonSchema({
+      type: "object",
+      properties: {
+        action: { type: "string", enum: contextActions },
+        topic: { type: "string", enum: [...topics, "none"], description: "The site section for lookup. Use none for other actions." },
+        request: { type: "string", maxLength: MAX_CHAT_MESSAGE_LENGTH, description: "Copy the request from the classify_turn result verbatim." },
         query: { type: "string", maxLength: 160, description: "Brief topical search phrase for recommendations or about/theme. Keep important names and useful synonyms, such as 'domótica Home Assistant' for home automation. Resolve follow-ups using the previous topic." },
         contentType: { type: "string", enum: contentTypes, description: "For recommendations, choose article, project, or both according to the visitor's request." },
         section: { type: "string", enum: aboutSections, description: "For about, choose a factual section, all for a general biography, or theme with a query for relevant experience and examples." },
       },
-      required: ["topic"],
+      required: ["action", "topic", "request"],
       additionalProperties: false,
     }, {
       validate(value) {
-        if (topics.includes(value?.topic)
-          && (value.query === undefined || typeof value.query === "string")
-          && (value.contentType === undefined || contentTypes.includes(value.contentType))
-          && (value.section === undefined || aboutSections.includes(value.section))) {
-          const query = shortText(value.query, 160);
-          let topic = asksTechnologiesFirst ? "technologies" : requestedRecommendation ? "recommendations" : value.topic;
-          if (topic === "construction" && !canReadConstruction(locale, latest, previous)) topic = "other";
-          return { success: true, value: {
-            topic,
-            query: requestedRecommendation?.followUp ? requestedRecommendation.query : query || requestedRecommendation?.query || "",
-            contentType: requestedRecommendation?.type ?? value.contentType ?? "both",
-            section: value.section ?? (query ? "theme" : "all"),
-          } };
+        const decision = getDecision();
+        if (decision?.intent !== "request" || !hasOnlyFields(value, routeFields)
+          || !contextActions.includes(value.action) || typeof value.request !== "string"
+          || value.request.length > MAX_CHAT_MESSAGE_LENGTH
+          || requestText(value.request) !== requestText(decision.request)) {
+          return invalidInput("The route must match the classified request.");
         }
-        return { success: false, error: new Error("Invalid site context topic.") };
+        const { action, topic, query, contentType, section } = value;
+        if (action !== "lookup") {
+          return topic === "none" && query === undefined && contentType === undefined && section === undefined
+            ? { success: true, value: { action } }
+            : invalidInput("A conversational route cannot select site content.");
+        }
+        if (!topics.includes(topic)
+          || (query !== undefined && ((topic !== "recommendations" && topic !== "about") || typeof query !== "string" || query.length > 160))
+          || (contentType !== undefined && (topic !== "recommendations" || !contentTypes.includes(contentType)))
+          || (section !== undefined && (topic !== "about" || !aboutSections.includes(section)))
+          || (topic === "about" && section !== undefined && section !== "theme" && Boolean(query?.trim()))) {
+          return invalidInput("Invalid options for the selected site topic.");
+        }
+        const searchQuery = query?.trim() ?? "";
+        // A bare change of content type can continue the immediately preceding recommendation.
+        const followUp = currentText === requestText(decision.request)
+          && (topic === "projects" || (topic === "recommendations" && !searchQuery))
+          ? recommendationFollowUp(previousUserText, decision.request)
+          : undefined;
+        if (followUp) return { success: true, value: { action, topic: "recommendations", ...followUp } };
+
+        return { success: true, value: {
+          action,
+          topic,
+          query: searchQuery,
+          contentType: contentType ?? "both",
+          section: section ?? (searchQuery ? "theme" : "all"),
+        } };
       },
     }),
     async execute(input, { abortSignal }) {
@@ -397,7 +409,7 @@ export function createSiteContext(locale, messages) {
         if (reads.size > 0) return { topic: input.topic, status: "context_already_selected" };
         const deadline = AbortSignal.timeout(readTimeout);
         const signal = abortSignal ? AbortSignal.any([abortSignal, deadline]) : deadline;
-        reads.set(key, readContext(input, locale, signal).catch(() => {
+        reads.set(key, resolveTurn(input, locale, signal).catch(() => {
           abortSignal?.throwIfAborted();
           return { status: "unavailable" };
         }));
@@ -413,10 +425,17 @@ export function createSiteContext(locale, messages) {
   });
 
   return {
+    turnTool,
     tool: siteTool,
     sources,
+    get intent() { return getDecision()?.intent; },
+    get hasContext() { return results.size === 1; },
+    clarification: directReplies[locale].clarification_needed,
     get recommendations() { return [...recommendations.values()].slice(0, 3); },
     get reply() {
+      const intent = getDecision()?.intent;
+      if (intent === "clarify") return directReplies[locale].clarification_needed;
+      if (intent && intent !== "request") return directReplies[locale][intent];
       if (results.size !== 1) return undefined;
       const [{ topic, status, reply, skills }] = results.values();
       if (wantsFollowUpQuestions && topic === "technologies" && status === "available") {

@@ -1,12 +1,12 @@
 import "server-only";
 
-import { APICallError, consumeStream, convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, isStepCount, streamText, toUIMessageStream } from "ai";
+import { APICallError, consumeStream, convertToModelMessages, createUIMessageStreamResponse, isStepCount, streamText, toUIMessageStream } from "ai";
 import { CHAT_RATE_LIMITED, MAX_CHAT_HISTORY_MESSAGES, MAX_CHAT_MESSAGE_LENGTH } from "@/agent/chat-messages";
 import { isSupportedLocale } from "@/i18n/config";
 import { isLocaleEnabled } from "@/i18n/runtime";
-import { getAgentChatInstructions } from "./instructions";
+import { getAgentChatInstructions, routingInstructions, turnInstructions } from "./instructions";
 import { getAgentChatMode, getAgentChatModel } from "./model";
-import { createSiteContext, getConversationalReply } from "./site-context";
+import { createSiteContext } from "./site-context";
 
 const MAX_REQUEST_BYTES = 300 * 1024;
 
@@ -69,53 +69,55 @@ export async function streamAgentChat(request) {
     role,
     parts: [{ type: "text", text: part.text }],
   }));
-  const conversationalReply = mode === "live" && getConversationalReply(locale, textMessages.at(-1).parts[0].text);
-  if (conversationalReply) {
-    const stream = createUIMessageStream({
-      execute({ writer }) {
-        const id = "conversation-reply";
-        writer.write({ type: "start" });
-        writer.write({ type: "text-start", id });
-        writer.write({ type: "text-delta", id, delta: conversationalReply });
-        writer.write({ type: "text-end", id });
-        writer.write({ type: "finish", finishReason: "stop" });
-      },
-    });
-    logOutcome("info", "completed", { finishReason: "stop" });
-    return createUIMessageStreamResponse({ headers, stream });
-  }
-
   const source = process.env.NODE_ENV === "development" ? "bug-local" : "bug-production";
   const site = mode === "live" ? createSiteContext(locale, textMessages) : null;
+  const modelMessages = await convertToModelMessages(textMessages);
+  const replyInstructions = () => getAgentChatInstructions({ locale, mode, signal: request.signal });
+  const siteReply = (finishReason) => {
+    if (!site || (finishReason !== "stop" && finishReason !== "tool-calls")) return undefined;
+    return site.reply ?? (site.hasContext ? undefined : site.clarification);
+  };
   const result = streamText({
     model: await getAgentChatModel({ mode, locale }),
-    instructions: await getAgentChatInstructions({ locale, mode, signal: request.signal }),
-    messages: await convertToModelMessages(textMessages),
+    instructions: site ? turnInstructions : await replyInstructions(),
+    messages: site ? modelMessages.slice(-1) : modelMessages,
     abortSignal: request.signal,
     maxOutputTokens: 1024,
     maxRetries: 0,
     timeout: 30_000,
     ...(site && {
       headers: { "cf-aig-metadata": JSON.stringify({ source, requestId }) },
-      tools: { get_site_context: site.tool },
-      toolChoice: "required",
-      stopWhen: [isStepCount(2), () => Boolean(site.reply)],
-      prepareStep: ({ stepNumber, initialInstructions }) => {
-        if (stepNumber === 0) return undefined;
+      tools: { classify_turn: site.turnTool, get_site_context: site.tool },
+      activeTools: ["classify_turn"],
+      stopWhen: [isStepCount(3), ({ steps }) => steps.length === 1
+        ? site.intent !== "request"
+        : !site.hasContext || Boolean(site.reply)],
+      prepareStep: async ({ stepNumber, steps }) => {
+        if (stepNumber === 0) return { temperature: 0 };
+        if (stepNumber === 1) {
+          return {
+            activeTools: ["get_site_context"],
+            instructions: routingInstructions,
+            messages: [...modelMessages, ...steps[0].response.messages],
+            temperature: 0,
+          };
+        }
         return {
+          activeTools: [],
           toolChoice: "none",
-          instructions: `${initialInstructions}\nThe tools have finished. Now answer the visitor using the available evidence and the response format above. The chat will display the verified links separately.`,
+          instructions: await replyInstructions(),
         };
       },
     }),
-    onEnd({ finishReason, response, text, totalUsage }) {
+    onEnd({ finishReason, response, text, totalUsage, steps }) {
       if (mode !== "live") return;
 
-      const reply = site.reply;
+      const reply = siteReply(finishReason);
       const finalReason = reply ? "stop" : finishReason;
       const outcome = !(reply || text.trim()) ? "empty_reply" : finalReason === "stop" ? "completed" : "incomplete_reply";
       logOutcome(outcome === "completed" ? "info" : "warn", outcome, {
         finishReason: finalReason,
+        modelCalls: steps.length,
         outputTokens: totalUsage.outputTokens,
         reasoningTokens: totalUsage.outputTokenDetails.reasoningTokens,
         gatewayRequestId: response.headers?.["cf-aig-request-id"],
@@ -136,7 +138,7 @@ export async function streamAgentChat(request) {
     },
   });
 
-  let routing = Boolean(site);
+  let step = 0;
   const stream = toUIMessageStream({
     stream: result.stream,
     sendReasoning: false,
@@ -146,10 +148,10 @@ export async function streamAgentChat(request) {
     },
   }).pipeThrough(new TransformStream({
     transform(part, controller) {
-      if (part.type.startsWith("tool-") || (routing && part.type.startsWith("text-"))) return;
-      if (part.type === "finish-step") routing = false;
+      if (part.type.startsWith("tool-") || (site && step < 2 && part.type.startsWith("text-"))) return;
+      if (part.type === "finish-step") step++;
       if (part.type === "finish") {
-        const reply = site?.reply;
+        const reply = siteReply(part.finishReason);
         if (reply) {
           const id = "site-reply";
           controller.enqueue({ type: "text-start", id });
