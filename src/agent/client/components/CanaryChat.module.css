@@ -99,8 +99,11 @@
 }
 
 .messageRow[data-role="user"] .message {
-  border: 1px solid var(--canary-border);
-  background: var(--canary-surface);
+  background: color-mix(in srgb, theme('colors.primary') 22%, var(--canary-surface));
+}
+
+:global(.dark) .messageRow[data-role="user"] .message {
+  background: color-mix(in srgb, theme('colors.primaryDark') 20%, var(--canary-surface));
 }
 
 .messageAction {

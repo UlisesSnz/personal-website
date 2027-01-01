@@ -27,7 +27,7 @@ export default function CanaryChatMessages({ messages, busy, hasError, failedMes
   }
 
   return (
-    <section className="mt-6 space-y-3">
+    <section className="space-y-3">
       <div role="log" aria-label={t("conversation")}>
         <ol className="flex flex-col gap-3">
           {messages.map((message) => {
@@ -47,8 +47,8 @@ export default function CanaryChatMessages({ messages, busy, hasError, failedMes
                       inputRef={focusEditInput}
                       label={t("chatEdit")}
                       onDraftChange={(value) => setEdit({ messageId: message.id, text: value })}
-                      onSend={() => {
-                        if (onReplace(edit.text)) setEdit(null);
+                      onSend={async () => {
+                        if (await onReplace(edit.text)) setEdit((current) => current === edit ? null : current);
                       }}
                     >
                       <button
@@ -67,8 +67,10 @@ export default function CanaryChatMessages({ messages, busy, hasError, failedMes
                   </div>
                 ) : (
                   <div className={styles.message}>
-                    <span className="block text-xs font-semibold">{t(message.role === "user" ? "you" : "bug")}</span>
-                    <p className="mt-1 whitespace-pre-wrap text-sm leading-6">{text}</p>
+                    <span className={message.role === "user" ? "sr-only" : "mb-1 block text-xs font-semibold"}>
+                      {t(message.role === "user" ? "you" : "bug")}
+                    </span>
+                    <p className="whitespace-pre-wrap text-sm leading-6">{text}</p>
                   </div>
                 )}
                 {failed && (

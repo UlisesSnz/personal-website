@@ -4,6 +4,7 @@
   --canary-hover: #eae5ee;
   --canary-border: #e0d9e5;
   --canary-focus: #8049ac;
+  --canary-scroll-thumb: #96899b;
 }
 
 :global(.dark) .panel {
@@ -12,6 +13,7 @@
   --canary-hover: #37323c;
   --canary-border: #48404e;
   --canary-focus: #c79ef3;
+  --canary-scroll-thumb: #8d8294;
 }
 
 .headerTrigger {
@@ -62,6 +64,7 @@
 .headerTrigger:focus-visible,
 .iconButton:focus-visible,
 .mascotButton:focus-visible,
+.confirmationButton:focus-visible,
 .suggestions button:focus-visible {
   outline: 2px solid var(--canary-focus);
   outline-offset: 3px;
@@ -169,14 +172,18 @@
   bottom: 0.375rem;
 }
 
-.panel {
+.panel,
+.confirmation {
   inset: auto 1rem 1rem auto;
   width: min(26rem, calc(100% - 2rem));
   height: min(42rem, calc(100dvh - 2rem));
   max-width: none;
   max-height: none;
-  border: 1px solid var(--canary-border);
   border-radius: 1.5rem;
+}
+
+.panel {
+  border: 1px solid var(--canary-border);
   background: var(--canary-surface);
   box-shadow: 0 18px 56px #26163530, 0 2px 8px #26163514;
 }
@@ -192,15 +199,121 @@
   flex-direction: column;
 }
 
-.closeButton {
-  position: absolute;
+.panelHeader {
+  position: relative;
   z-index: 1;
-  inset-block-start: calc(1rem + env(safe-area-inset-top, 0px));
-  inset-inline-end: calc(1rem + env(safe-area-inset-right, 0px));
+  display: grid;
+  flex-shrink: 0;
+  grid-template-columns: 2.5rem 1fr 2.5rem;
+  min-height: 4rem;
+  align-items: center;
+  padding: 0.625rem 1rem;
+}
+
+.panelButton {
   width: 2.5rem;
   height: 2.5rem;
   border: 1px solid var(--canary-border);
   background: var(--canary-surface);
+}
+
+.newChatButton {
+  grid-column: 1;
+}
+
+.headerMascot {
+  grid-column: 2;
+  display: grid;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  justify-self: center;
+  place-items: center;
+}
+
+.headerSprite {
+  display: block;
+  transform-origin: top left;
+  pointer-events: none;
+}
+
+.closeButton {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.scrollArea {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--canary-scroll-thumb) transparent;
+}
+
+.welcome {
+  display: flex;
+  flex-direction: column;
+  padding: 0 1.5rem 0.75rem;
+}
+
+.transcript {
+  padding: 0.375rem 1rem 0.75rem;
+  scrollbar-gutter: stable;
+}
+
+.confirmation {
+  position: fixed;
+  margin: 0;
+  border: 0;
+  padding: 1rem;
+  color: inherit;
+  background: rgb(26 19 30 / 43%);
+}
+
+.confirmation[open] {
+  display: grid;
+  place-items: center;
+}
+
+.confirmation::backdrop {
+  background: transparent;
+}
+
+.confirmationCard {
+  width: 100%;
+  max-width: 23rem;
+  padding: 1.25rem;
+  border: 1px solid var(--canary-border);
+  border-radius: 1.125rem;
+  background: var(--canary-surface);
+  box-shadow: 0 6px 24px #26163530;
+}
+
+.confirmationButton {
+  min-height: 2.5rem;
+  padding: 0.5rem 0.875rem;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.confirmationButton:hover {
+  background: var(--canary-hover);
+}
+
+.confirmNewChatButton,
+.confirmNewChatButton:hover {
+  background: theme('colors.dark');
+  color: theme('colors.light');
+}
+
+:global(.dark) .confirmNewChatButton {
+  background: theme('colors.light');
+  color: theme('colors.dark');
+}
+
+.confirmNewChatButton:hover {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, currentColor 18%, transparent);
 }
 
 .mascotStage {
@@ -208,6 +321,9 @@
   --canary-speech-gap: 1.625rem;
   position: relative;
   isolation: isolate;
+}
+
+.mascotStage:has(.contextBubbleSlot) {
   padding-block-start: var(--canary-speech-space);
 }
 
@@ -385,7 +501,8 @@ html:has(.panel:modal) {
 }
 
 @media (max-width: 1023px) {
-  .panel {
+  .panel,
+  .confirmation {
     inset: 0;
     width: 100%;
     height: 100dvh;
@@ -397,7 +514,11 @@ html:has(.panel:modal) {
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
 
-  .closeButton {
+  .panelHeader {
+    grid-template-columns: 2.75rem 1fr 2.75rem;
+  }
+
+  .panelButton {
     width: 2.75rem;
     height: 2.75rem;
   }

@@ -31,10 +31,12 @@ export default function NavbarCanary({ chatMode, label, menuOpen, mode, onOpenPa
   const composerButton = useRef(null);
   const panelButton = useRef(null);
   const floatingInput = useRef(null);
+  const floatingMascot = useRef(null);
   const nextFocus = useRef(null);
   const [headerTriggerClipped, setHeaderTriggerClipped] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [mascotOrigin, setMascotOrigin] = useState(null);
   const [playingHappy, setPlayingHappy] = useState(false);
   const reducedMotion = useSyncExternalStore(
     subscribeToReducedMotion,
@@ -60,7 +62,7 @@ export default function NavbarCanary({ chatMode, label, menuOpen, mode, onOpenPa
     setReturningToCenter,
   } = useCanaryMotion({
     mode,
-    panelOpen,
+    panelOpen: panelOpen && !chat.messages.length && !chat.busy,
     reducedMotion,
     visible: showFloating || panelOpen,
   });
@@ -145,9 +147,10 @@ export default function NavbarCanary({ chatMode, label, menuOpen, mode, onOpenPa
     setComposerOpen(false);
   }
 
-  function openPanel() {
+  function openPanel(origin = null) {
     interact();
     onOpenPanel();
+    setMascotOrigin(origin);
     setPanelOpen(true);
   }
 
@@ -200,7 +203,7 @@ export default function NavbarCanary({ chatMode, label, menuOpen, mode, onOpenPa
       aria-haspopup="dialog"
       aria-label={t("openPanel")}
       title={t("openPanel")}
-      onClick={openPanel}
+      onClick={() => openPanel()}
     >
       <ChatBubbleIcon aria-hidden="true" />
     </button>
@@ -215,7 +218,7 @@ export default function NavbarCanary({ chatMode, label, menuOpen, mode, onOpenPa
         aria-expanded={panelOpen}
         aria-controls={panelOpen ? panelId : undefined}
         className={`${styles.headerTrigger} inline-flex select-none items-center gap-1.5 whitespace-nowrap rounded-full py-1.5 pl-[7px] pr-3 text-xs font-semibold text-dark dark:text-light`}
-        onClick={openPanel}
+        onClick={() => openPanel()}
         onPointerOver={(event) => {
           if (
             !reducedMotion &&
@@ -262,12 +265,16 @@ export default function NavbarCanary({ chatMode, label, menuOpen, mode, onOpenPa
               onDraftChange={changeDraft}
               onInputFocus={interact}
               onSend={() => {
-                if (chat.sendDraft()) openPanel();
+                const origin = !reducedMotion && !chat.messages.length
+                  ? floatingMascot.current?.getBoundingClientRect()
+                  : null;
+                if (chat.sendDraft()) openPanel(origin);
               }}
               leading={(
                 <div className="relative grid shrink-0">
                   {capsuleFlower}
                   <button
+                    ref={floatingMascot}
                     type="button"
                     className={styles.mascotButton}
                     aria-label={t("callCanary")}
@@ -307,6 +314,7 @@ export default function NavbarCanary({ chatMode, label, menuOpen, mode, onOpenPa
           finishedPlayDeadline={finishedPlayDeadline}
           sleepingWithFlower={sleepingWithFlower}
           id={panelId}
+          mascotOrigin={mascotOrigin}
           onActionEnd={endGesture}
           onAutomaticWakeEnd={finishAutomaticWake}
           onClose={closePanel}
