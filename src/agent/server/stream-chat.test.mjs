@@ -197,8 +197,13 @@ test("standalone questions about Bug's time on the site and acknowledgments do n
     ["es", "Llevas mucho tiempo aqui?", /No tengo una fecha confirmada/],
     ["es", "¿Desde cuándo estás aquí?", /No tengo una fecha confirmada/],
     ["es", "Entiendo no te preocupes", /Aquí estoy si necesitas algo más/],
+    ["es", "Esta bien", /Aquí estoy si necesitas algo más/],
+    ["es", "Bueno, esta bien", /Aquí estoy si necesitas algo más/],
+    ["es", "Ah, perfecto, gracias 👍", /Aquí estoy si necesitas algo más/],
+    ["es", "Gracias por explicarme cómo te crearon.", /Aquí estoy si necesitas algo más/],
     ["en", "How long have you been on this site?", /don't have a confirmed date/],
     ["en", "Got it, no worries!", /I'm here if you need anything else/],
+    ["en", "Alright, that's fine", /I'm here if you need anything else/],
   ]) {
     const response = await streamAgentChat(chatRequest(undefined, { locale, text, history }));
     const stream = await response.text();
@@ -208,6 +213,45 @@ test("standalone questions about Bug's time on the site and acknowledgments do n
     assert.doesNotMatch(stream, /source-url|data-recommendation|artículo publicado/);
   }
   assert.equal(network.mock.callCount(), 0);
+});
+
+test("a stale construction tool choice only reads the article for a new request about Bug", async (t) => {
+  const articleNotice = "Todavía no hay un artículo publicado en español sobre cómo me construyeron.";
+  const history = [
+    { id: "topic", role: "user", parts: [{ type: "text", text: "¿Cómo te construyeron?" }] },
+    { id: "first-reply", role: "assistant", parts: [{ type: "text", text: articleNotice }] },
+    { id: "ack", role: "user", parts: [{ type: "text", text: "Esta bien" }] },
+    { id: "repeated-reply", role: "assistant", parts: [{ type: "text", text: articleNotice }] },
+  ];
+  const readArticle = t.mock.fn((_, query) => {
+    assert.match(query, /text::semanticSimilarity/);
+    return Response.json({ result: [] });
+  });
+  const toolResults = replyWithTool(t, "construction", "Estoy aquí si tienes otra pregunta.", readArticle);
+
+  for (const text of [
+    "Comprendido, ya quedó claro el asunto.",
+    "Gracias por explicarme cómo te crearon. ¿Qué tecnologías usa Ulises?",
+  ]) {
+    const response = await streamAgentChat(chatRequest(undefined, { text, history }));
+    const stream = await response.text();
+    assert.match(stream, /Estoy aquí si tienes otra pregunta/);
+    assert.doesNotMatch(stream, /Todavía no hay un artículo publicado|source-url/);
+    assert.deepEqual(toolResults.at(-1), { topic: "other", status: "out_of_scope" });
+  }
+  assert.equal(readArticle.mock.callCount(), 0);
+
+  for (const text of [
+    "¿Y qué librerías usaron?",
+    "Bueno, está bien. ¿Ya publicaron el artículo?",
+    "Cuéntame cómo te programaron",
+    "Gracias por explicarme. Ahora dime cómo te construyeron.",
+  ]) {
+    const response = await streamAgentChat(chatRequest(undefined, { text, history }));
+    assert.match(await response.text(), /Todavía no hay un artículo publicado/, text);
+  }
+  assert.equal(readArticle.mock.callCount(), 4);
+  assert.equal(toolResults.length, 2);
 });
 
 test("project sources match the public list and tool output stays on the server", async (t) => {

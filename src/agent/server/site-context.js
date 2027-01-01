@@ -53,13 +53,15 @@ const directReplies = {
 
 const conversationalReplies = {
   es: {
-    acknowledgment: /^(?:(?:ah|ok|vale|entiendo|entendido|de acuerdo|no te preocupes|no hay problema|muchas gracias|gracias)(?: |$))+$/,
+    acknowledgment: /^(?:(?:ah|ok|vale|bueno|esta bien|todo bien|perfecto|listo|entiendo|entendido|de acuerdo|no te preocupes|no hay problema|muchas gracias|gracias)(?: |$))+$/,
+    thanksForExplanation: /^(?:muchas )?gracias por (?:explicar\w*|contar\w*|aclarar\w*|responder\w*)\b/,
     acknowledgmentReply: "¡De acuerdo! Aquí estoy si necesitas algo más.",
     tenure: /^(?:llevas (?:mucho tiempo|mucho|tiempo)|cuanto (?:tiempo )?llevas|desde cuando estas|cuando llegaste) (?:aqui|(?:en|a) (?:este sitio(?: web)?|esta (?:web|pagina)))$/,
     tenureReply: "No tengo una fecha confirmada de cuándo llegué al sitio.",
   },
   en: {
-    acknowledgment: /^(?:(?:ah|ok|okay|i understand|i see|got it|no worries|no problem|thank you|thanks)(?: |$))+$/,
+    acknowledgment: /^(?:(?:ah|ok|okay|all right|alright|that s fine|sounds good|i understand|i see|got it|no worries|no problem|thank you|thanks)(?: |$))+$/,
+    thanksForExplanation: /^(?:thank you|thanks) for (?:explaining|telling|clarifying|answering)\b/,
     acknowledgmentReply: "Got it! I'm here if you need anything else.",
     tenure: /^(?:(?:how long have you been|when did you arrive) (?:here|on this (?:site|website))|when did you join this (?:site|website))$/,
     tenureReply: "I don't have a confirmed date for when I joined the site.",
@@ -74,11 +76,43 @@ function foldText(value) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
+function conversationalText(text) {
+  return foldText(text).replace(/[\p{P}\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\s]+/gu, " ").trim();
+}
+
+function getRequests(locale, text) {
+  const requestStart = /¿|(?:^|[.!?,;]|\b(?:pero|but)\s+)\s*(?:(?:y|and|ya|ahora|tambien|ademas|now|also)\s+)?(?:como|quien|que|con que|cuanto|cuando|donde|cual|hay|publicaron|salio|cuentame|dime|explicame|hablame|quiero|quisiera|me gustaria|puedes|podrias|how|who|what|when|where|which|is|can|could|did|tell me|explain|i want|i'd like)\b/;
+  const requests = [];
+  for (const { segment } of sentences[locale].segment(text)) {
+    const start = segment.search(requestStart);
+    if (start >= 0) requests.push(segment.slice(start));
+  }
+  return requests;
+}
+
+function isAcknowledgment(locale, text) {
+  const rules = conversationalReplies[locale];
+  if (rules.acknowledgment.test(conversationalText(text))) return true;
+
+  const folded = foldText(text).trim();
+  return rules.thanksForExplanation.test(folded) && getRequests(locale, folded).length === 0;
+}
+
 export function getConversationalReply(locale, text) {
   const rules = conversationalReplies[locale];
-  const latest = foldText(text).replace(/[\p{P}\s]+/gu, " ").trim();
-  if (rules.acknowledgment.test(latest)) return rules.acknowledgmentReply;
-  if (rules.tenure.test(latest)) return rules.tenureReply;
+  if (isAcknowledgment(locale, text)) return rules.acknowledgmentReply;
+  if (rules.tenure.test(conversationalText(text))) return rules.tenureReply;
+}
+
+function canReadConstruction(locale, latest, previous) {
+  const implementation = /\b(?:constru\w*|crea\w*|creo|program\w*|disen\w*|desarroll\w*|implement\w*|funciona\w*|hacerte|hizo|hicieron|hech\w*|built|build\w*|creat\w*|develop\w*|design\w*|made|make)\b/;
+  const mascot = /\b(?:bug|mascota|canario|asistente|chatbot|te|tu|hacerte|you|your|mascot|canary|assistant)\b/;
+  const followUp = /\b(?:articulo|post|public\w*|codigo|lenguaje\w*|libreria\w*|biblioteca\w*|herramienta\w*|tecnolog\w*|framework\w*|stack|sprites?|article|code|librar\w*|tools?|technolog\w*|language\w*)\b/;
+  const requests = getRequests(locale, latest);
+  const isDirect = (request) => implementation.test(request) && mascot.test(request);
+  return requests.some(isDirect)
+    || Boolean(previous && requests.some((request) => followUp.test(request) && !/\bulises\b/.test(request))
+      && getRequests(locale, foldText(previous)).some(isDirect));
 }
 
 function searchWords(text) {
@@ -319,6 +353,8 @@ export function createSiteContext(locale, messages) {
   const results = new Map();
   const requestedRecommendation = recommendationRequest(messages);
   const latest = foldText(messages.at(-1).parts[0].text);
+  const previous = messages.slice(0, -1).findLast(({ role, parts }) => role === "user"
+    && !isAcknowledgment(locale, parts[0].text))?.parts[0].text;
   const wantsFollowUpQuestions = asksForFollowUpQuestions(latest);
   const asksTechnologiesFirst = wantsFollowUpQuestions && isTechnologyQuestion(latest);
 
@@ -341,7 +377,8 @@ export function createSiteContext(locale, messages) {
           && (value.contentType === undefined || contentTypes.includes(value.contentType))
           && (value.section === undefined || aboutSections.includes(value.section))) {
           const query = shortText(value.query, 160);
-          const topic = asksTechnologiesFirst ? "technologies" : requestedRecommendation ? "recommendations" : value.topic;
+          let topic = asksTechnologiesFirst ? "technologies" : requestedRecommendation ? "recommendations" : value.topic;
+          if (topic === "construction" && !canReadConstruction(locale, latest, previous)) topic = "other";
           return { success: true, value: {
             topic,
             query: requestedRecommendation?.followUp ? requestedRecommendation.query : query || requestedRecommendation?.query || "",

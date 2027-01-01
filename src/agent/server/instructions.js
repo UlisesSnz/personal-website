@@ -11,7 +11,7 @@ const siteRules = [
   "The chat displays grounded recommendations and sources separately. Do not invent, list or repeat links in the text.",
   "If an additional call returns context_already_selected, use the first result for the answer.",
   "When contact is available, direct the visitor to the Contact page and mention the public email and form without inventing the address. The UI renders source links, so keep links out of the reply text.",
-  "For article_pending, say there is not yet a published article in the conversation language about how Bug was built. For unavailable, say the source could not be checked right now. For not_found, say the published source does not provide enough information.",
+  "Mention that Bug's article is unpublished only when the current tool result is article_pending. A previous reply about the article does not apply to a new topic or a conversational closing. For unavailable, say the source could not be checked right now. For not_found, say the published source does not provide enough information.",
   "If the visitor asks for a fact and the current result does not establish it, say so or ask a brief clarifying question. Do not invent details about Ulises or the site.",
 ].join(" ");
 
