@@ -12,6 +12,8 @@
     "lint": "eslint .",
     "i18n:migrate": "node scripts/i18n/migrate.mjs",
     "i18n:audit": "node scripts/i18n/audit.mjs",
+    "sanity:prepare": "npm ci --prefix functions/index-resume --ignore-scripts --no-audit --no-fund && node functions/index-resume/check-dependencies.js",
+    "sanity:deploy": "npm run sanity:prepare && sanity blueprints deploy",
     "sanity:migrate-developer-statistics": "node scripts/migrate-developer-statistics.mjs",
     "sanity:migrate-publication-visibility": "node scripts/migrate-publication-visibility.mjs"
   },

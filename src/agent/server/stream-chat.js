@@ -4,11 +4,14 @@ import { APICallError, consumeStream, convertToModelMessages, createUIMessageStr
 import { CHAT_RATE_LIMITED, MAX_CHAT_HISTORY_MESSAGES, MAX_CHAT_MESSAGE_LENGTH } from "@/agent/chat-messages";
 import { isSupportedLocale } from "@/i18n/config";
 import { isLocaleEnabled } from "@/i18n/runtime";
-import { getAgentChatInstructions, routingInstructions, turnInstructions } from "./instructions";
+import { dateRoutingInstructions, getAgentChatInstructions, routingInstructions, turnInstructions } from "./instructions";
 import { getAgentChatMode, getAgentChatModel } from "./model";
 import { createSiteContext } from "./site-context";
 
 const MAX_REQUEST_BYTES = 300 * 1024;
+const standaloneYear = /(?<![\p{L}\p{N}])(?:18|19|20|21)\d{2}(?![\p{L}\p{N}])/gu;
+const yearCue = /\b(?:en|in|since|desde|until|hasta|ano|año|year)\s+(?:(?:el|the)\s+)?[*_` ]*$/iu;
+const numericUnit = /^\s*(?:[×x%€$]|\b(?:px|kb|mb|gb|hz|usd|mxn|pixels?|píxeles)\b|\.\d)/iu;
 
 async function readChatBody(request) {
   const decoder = new TextDecoder();
@@ -79,7 +82,7 @@ export async function streamAgentChat(request) {
   };
   const result = streamText({
     model: await getAgentChatModel({ mode, locale }),
-    instructions: site ? turnInstructions : await replyInstructions(),
+    instructions: site ? `${turnInstructions} Chat language: ${locale === "es" ? "Spanish" : "English"}.` : await replyInstructions(),
     messages: site ? modelMessages.slice(-1) : modelMessages,
     abortSignal: request.signal,
     maxOutputTokens: 1024,
@@ -87,7 +90,7 @@ export async function streamAgentChat(request) {
     timeout: 30_000,
     ...(site && {
       headers: { "cf-aig-metadata": JSON.stringify({ source, requestId }) },
-      tools: { classify_turn: site.turnTool, get_site_context: site.tool },
+      tools: { classify_turn: site.turnTool, get_site_context: site.tool, verify_site_dates: site.dateTool },
       activeTools: ["classify_turn"],
       stopWhen: [isStepCount(3), ({ steps }) => steps.length === 1
         ? site.intent !== "request"
@@ -96,8 +99,8 @@ export async function streamAgentChat(request) {
         if (stepNumber === 0) return { temperature: 0 };
         if (stepNumber === 1) {
           return {
-            activeTools: ["get_site_context"],
-            instructions: routingInstructions,
+            activeTools: site.requestsDates ? ["verify_site_dates"] : ["get_site_context"],
+            instructions: site.requestsDates ? dateRoutingInstructions : routingInstructions,
             messages: [...modelMessages, ...steps[0].response.messages],
             temperature: 0,
           };
@@ -114,7 +117,7 @@ export async function streamAgentChat(request) {
 
       const reply = siteReply(finishReason);
       const finalReason = reply ? "stop" : finishReason;
-      const outcome = !(reply || text.trim()) ? "empty_reply" : finalReason === "stop" ? "completed" : "incomplete_reply";
+      const outcome = !(reply || text.trim() || site.supplement) ? "empty_reply" : finalReason === "stop" ? "completed" : "incomplete_reply";
       logOutcome(outcome === "completed" ? "info" : "warn", outcome, {
         finishReason: finalReason,
         modelCalls: steps.length,
@@ -139,6 +142,8 @@ export async function streamAgentChat(request) {
   });
 
   let step = 0;
+  const prose = new Map();
+  const missingYear = locale === "es" ? "un año sin confirmar" : "an unverified year";
   const stream = toUIMessageStream({
     stream: result.stream,
     sendReasoning: false,
@@ -149,13 +154,32 @@ export async function streamAgentChat(request) {
   }).pipeThrough(new TransformStream({
     transform(part, controller) {
       if (part.type.startsWith("tool-") || (site && step < 2 && part.type.startsWith("text-"))) return;
+      if (site && (part.type === "text-delta" || part.type === "text-end")) {
+        const state = prose.get(part.id) ?? { trailing: "", previous: "" };
+        const text = state.trailing + (part.type === "text-delta" ? part.delta : "");
+        // Retain a number split across streaming chunks until its full token is available.
+        const trailing = part.type === "text-delta" ? (text.match(/\d+$/)?.[0] ?? "") : "";
+        const complete = text.slice(0, text.length - trailing.length);
+        const delta = (state.previous + complete).replace(standaloneYear, (value, index, raw) => {
+          if (index < state.previous.length || !yearCue.test(raw.slice(0, index))
+            || numericUnit.test(raw.slice(index + value.length))) return value;
+          return missingYear;
+        }).slice(state.previous.length);
+        if (delta) controller.enqueue({ type: "text-delta", id: part.id, delta });
+        if (part.type === "text-delta") {
+          prose.set(part.id, { trailing, previous: (state.previous + complete).slice(-100) });
+          return;
+        }
+        prose.delete(part.id);
+      }
       if (part.type === "finish-step") step++;
       if (part.type === "finish") {
         const reply = siteReply(part.finishReason);
-        if (reply) {
+        const supplement = part.finishReason === "stop" ? site?.supplement : undefined;
+        if (reply || supplement) {
           const id = "site-reply";
           controller.enqueue({ type: "text-start", id });
-          controller.enqueue({ type: "text-delta", id, delta: reply });
+          controller.enqueue({ type: "text-delta", id, delta: reply || `\n\n${supplement}` });
           controller.enqueue({ type: "text-end", id });
           part = { ...part, finishReason: "stop" };
         }

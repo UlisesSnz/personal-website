@@ -1,0 +1,10 @@
+{
+  "name": "index-resume",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@sanity/client": "8.18.0",
+    "@sanity/functions": "1.13.0",
+    "unpdf": "3.1.1"
+  }
+}

@@ -227,6 +227,7 @@ export async function getProfile(locale) {
       headline,
       shortBiography,
       "resumeURL": resumeURL.asset->url,
+      "resumeExtension": resumeURL.asset->extension,
       profileImage {
         alt,
         "image": asset->url,

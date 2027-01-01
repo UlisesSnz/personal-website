@@ -4,6 +4,7 @@ import profilePic from '../../../../public/images/profile/developer.png'
 import AnimatedText from '@/components/Animations/AnimatedText';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
+import { draftMode } from 'next/headers';
 import { Link } from '@/i18n/navigation';
 import { LinkArrow } from '@/components/Shared/Icons';
 import HireMe from '@/components/Home/HireMe';
@@ -23,6 +24,10 @@ export default async function Home({ params }) {
     const profile = await getProfile(locale);
 
     if (!profile) notFound();
+    const { isEnabled: preview } = await draftMode();
+    const resumeHref = preview && profile.resumeURL
+        ? `${profile.resumeURL}?dl=${encodeURIComponent(`${profile.fullName || 'Resume'} - CV.${profile.resumeExtension || 'pdf'}`)}`
+        : `/${locale}/curriculum`;
     
     return (
         <main className="flex items-center text-dark w-full min-h-screen dark:text-light sm:items-start">
@@ -43,7 +48,7 @@ export default async function Home({ params }) {
                             </p>
                             <div className="flex items-center self-start mt-2 lg:self-center">
                                 {profile.resumeURL && <a
-                                    href={`${profile.resumeURL}?dl=${encodeURIComponent(profile.fullName || 'Resume')} - Resume.pdf`}
+                                    href={resumeHref}
                                     aria-label={t('downloadResume')}
                                     className="flex items-center bg-dark text-light p-2.5 px-6 rounded-lg text-lg
                                     font-semibold hover:bg-light hover:text-dark border-2 border-solid border-transparent hover:border-dark

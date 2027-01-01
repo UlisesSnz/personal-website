@@ -28,3 +28,17 @@ npx sanity datasets embeddings status production
 ```
 
 Comprueba que el estado llegue a `ready` y verifica búsquedas de artículos, proyectos y Sobre mí. Durante el procesamiento, el chat puede recurrir a los resultados por palabras clave.
+
+## Currículum de Bug
+
+La función `index-resume` del Blueprint extrae texto cuando cambia el PDF de un perfil publicado. El chat lee el índice privado con `SANITY_API_READ_TOKEN` y comprueba que corresponde al archivo vigente del idioma. El enlace público `/{locale}/curriculum` resuelve el adjunto publicado. Las citas del chat conservan el identificador del PDF consultado y muestran un aviso si esa versión ya no está publicada.
+
+Desde un clon limpio, usa `npm run sanity:deploy` para instalar y verificar las dependencias aisladas antes de desplegar el Blueprint. Usa `npm run sanity:prepare` si solo necesitas preparar el paquete local.
+
+Para inicializar el índice de los PDF ya publicados, instala las dependencias de la función y ejecuta la comprobación. Usa `--write` con `SANITY_API_WRITE_TOKEN` solo para guardar el índice en el dataset configurado.
+
+```powershell
+npm run sanity:prepare
+node --env-file=.env.local functions/index-resume/backfill.js
+node --env-file=.env.local functions/index-resume/backfill.js --write
+```

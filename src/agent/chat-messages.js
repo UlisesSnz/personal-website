@@ -2,7 +2,7 @@ export const MAX_CHAT_MESSAGE_LENGTH = 2000;
 export const MAX_CHAT_HISTORY_MESSAGES = 21;
 export const CHAT_RATE_LIMITED = "CHAT_RATE_LIMITED";
 
-const sourcePath = /^\/(?:es|en)\/(?:about|contact|(?:projects|blog)\/[^\s/?#\\]+)$/;
+const sourcePath = /^\/(?:es|en)\/(?:about|contact|curriculum(?:\/file-[a-f0-9]+-pdf)?|(?:projects|blog)\/[^\s/?#\\]+)$/;
 const recommendationSection = { article: "blog", project: "projects" };
 
 function isPublicSourceUrl(url) {

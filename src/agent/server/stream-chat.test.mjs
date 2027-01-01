@@ -23,6 +23,8 @@ const hooks = registerHooks({
 after(() => hooks.deregister());
 
 const { streamAgentChat } = await import("./stream-chat.js");
+const { GET: getResumeDownload } = await import("../../app/(app)/[locale]/curriculum/route.js");
+const { GET: getCitedResume } = await import("../../app/(app)/[locale]/curriculum/[assetId]/route.js");
 const chatUrl = "http://localhost/api/chat";
 const environment = {
   NODE_ENV: "production",
@@ -33,6 +35,7 @@ const environment = {
   CLOUDFLARE_AI_GATEWAY_TOKEN: "test-token",
   NEXT_PUBLIC_SANITY_PROJECT_ID: "fixture",
   NEXT_PUBLIC_SANITY_DATASET: "test",
+  SANITY_API_READ_TOKEN: "test-read-token",
   ENGLISH_ENABLED: "false",
 };
 let previousEnvironment;
@@ -82,7 +85,7 @@ function mockProvider(t, respond, personality = null, readContent, route = "othe
       const intent = classify ? classify(latest) : { intent: "request", request: latest };
       return intent instanceof Response ? intent : modelToolReply(toolName, "turn-test", [intent]);
     }
-    if (toolName === "get_site_context") {
+    if (toolName === "get_site_context" || toolName === "verify_site_dates") {
       assert.equal(tools.length, 1);
       assert.equal(parallelToolCalls, false);
       const classification = messages.find(({ tool_call_id }) => tool_call_id === "turn-test");
@@ -92,6 +95,13 @@ function mockProvider(t, respond, personality = null, readContent, route = "othe
       if (args instanceof Response) return args;
       const inputs = (Array.isArray(args) ? args : [args]).map((arg) => {
         const turn = typeof arg === "string" ? { topic: arg } : arg;
+        if (toolName === "verify_site_dates") return {
+          request: turn.request ?? approvedRequest,
+          dates: turn.dates,
+          includeProjects: turn.includeProjects ?? turn.topic === "projects",
+          resumeOnly: turn.resumeOnly ?? false,
+          includeResumeDownload: turn.includeResumeDownload,
+        };
         return {
           action: turn.topic === "other" ? "converse" : "lookup",
           request: approvedRequest,
@@ -276,6 +286,30 @@ test("closing a topic never reaches its site lookup", async (t) => {
     assert.ok(!stream.includes(answer));
   }
   assert.equal(network.mock.callCount(), exchanges.length);
+});
+
+test("acknowledgments use a short tailored reply and fall back when it contains facts", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const replies = new Map([
+    ["Bueno, está bien", "Perfecto, aquí ando si necesitas algo."],
+    ["Vale, gracias Bug", "¡De nada! Fue un gusto ayudarte."],
+    ["Nos vemos", "Sensa Vision nació en 2020."],
+  ]);
+  const network = mockProvider(t, () => assert.fail("Unexpected second model call"), null,
+    () => assert.fail("A courtesy reply must not read Sanity"), () => assert.fail("Unexpected lookup"),
+    (text) => ({ intent: "acknowledge", request: "", reply: replies.get(text) }));
+
+  for (const [text, expected] of [
+    ["Bueno, está bien", /Perfecto, aquí ando/],
+    ["Vale, gracias Bug", /Fue un gusto ayudarte/],
+    ["Nos vemos", /Aquí estoy si necesitas algo más/],
+  ]) {
+    const history = [{ id: "a", role: "assistant", parts: [{ type: "text", text: "Todavía no hay un artículo publicado." }] }];
+    const stream = await (await streamAgentChat(chatRequest(undefined, { text, history }))).text();
+    assert.match(stream, expected);
+    assert.doesNotMatch(stream, /source-url|2020|artículo publicado/);
+  }
+  assert.equal(network.mock.callCount(), 3);
 });
 
 test("a declined recommendation and an acknowledgment leave a new contact request in control", async (t) => {
@@ -649,6 +683,246 @@ test("a topical About answer keeps its citation separate from one relevant examp
   assert.equal([...stream.matchAll(/"type":"data-recommendation"/g)].length, 1);
   assert.match(stream, /Ulises incluye Next\.js entre sus habilidades/);
   assert.equal(results.length, 0);
+});
+
+const resumeAsset = (hash) => ({
+  _type: "sanity.fileAsset", _id: `file-${hash}-pdf`, mimeType: "application/pdf", size: 500,
+  url: `https://cdn.sanity.io/files/fixture/test/${hash}.pdf`,
+});
+const biography = "A finales de 2024 cofundé Triddi, un negocio de impresión 3D, y en 2026 fundé Sensa Vision, una plataforma de cartelería digital.";
+const triddi = { entity: "Triddi", event: "founding" };
+const sensa = { entity: "Sensa Vision", event: "founding" };
+
+function resumeFixture(bio, resumeText) {
+  const file = resumeAsset("aa11");
+  const profile = {
+    _id: "profile", _type: "profile", language: "es", fullName: "Ulises Sánchez", resumeURL: { asset: { _type: "reference", _ref: file._id } },
+    fullBiography: [{ _type: "block", children: [{ _type: "span", text: bio }] }],
+  };
+  const index = { _id: `bugResume.es.${file._id}`, _type: "bugResume", assetId: file._id, pages: [{ page: 1, text: resumeText }] };
+  return { profile, file, index };
+}
+
+test("verifies dates for both companies alongside projects and attributes a conflicting résumé date", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const { profile, file, index } = resumeFixture(biography, "En 2027 fundé Sensa Vision. En 2020 trabajé en otra empresa.");
+  const portfolio = { _id: "portfolio", _type: "project", name: "Portafolio", slug: { current: "portafolio" }, readyToPublish: true };
+  const job = { _id: "job", _type: "job", name: "Sensa Vision", years: { startYear: 2021 } };
+  const read = t.mock.fn(queryFixture([profile, file, index, portfolio, job]));
+  mockProvider(t, () => assert.fail("Dates are rendered from evidence"), null, read,
+    { topic: "projects", dates: [triddi, sensa] });
+
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿Qué proyectos hizo Ulises y cuándo fundó Triddi y Sensa Vision?" }));
+  const stream = await response.text();
+  assert.match(stream, /Triddi.*finales de 2024/);
+  assert.match(stream, /Sensa Vision.*2026.*Sobre mí.*2027.*Currículum/);
+  assert.match(stream, /"url":"\/es\/projects\/portafolio"/);
+  assert.match(stream, /"url":"\/es\/about"/);
+  assert.match(stream, /"url":"\/es\/curriculum\/file-aa11-pdf"/);
+  assert.doesNotMatch(stream, /2020|2021/);
+  assert.equal(read.mock.callCount(), 3);
+});
+
+test("the date follow-up rectifies 2020 with current evidence and omits unrelated or inferred dates", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const { profile, file } = resumeFixture(biography, "");
+  const history = [{ id: "prior", role: "assistant", parts: [{ type: "text", text: "Sensa Vision inició en 2020." }] }];
+  mockProvider(t, () => assert.fail("The server can render the rectification"), null, queryFixture([profile, file]),
+    { topic: "about", dates: [sensa], verify: true });
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿De dónde obtuviste que Sensa Vision inició en 2020?", history }));
+  const stream = await response.text();
+  assert.match(stream, /No encontré respaldo para el \*\*2020\*\*/);
+  assert.match(stream, /Sensa Vision.*2026.*Sobre mí/);
+  assert.match(stream, /"url":"\/es\/about"/);
+  assert.doesNotMatch(stream, /2024|2025|Triddi/);
+});
+
+test("rectifying two dates addresses the year claimed for each company", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const { profile, file } = resumeFixture(biography, "");
+  const history = [{ id: "prior", role: "assistant", parts: [{ type: "text", text: "Sensa Vision fue fundada en 2026 y Triddi en 2021." }] }];
+  mockProvider(t, () => assert.fail("Dates use the verified excerpts"), null, queryFixture([profile, file]),
+    { topic: "about", dates: [sensa, triddi] });
+  const text = "¿De dónde sacaste que Sensa Vision se fundó en 2026 y Triddi en 2021?";
+  const stream = await (await streamAgentChat(chatRequest(undefined, { text, history }))).text();
+  assert.match(stream, /Sensa Vision.*2026.*Sobre mí/);
+  assert.match(stream, /No encontré respaldo para el \*\*2021\*\* que mencioné antes \(Triddi\)/);
+  assert.match(stream, /Triddi.*2024.*Sobre mí/);
+  assert.doesNotMatch(stream, /No encontré respaldo para el \*\*2026/);
+});
+
+test("negative and tentative founding dates do not become cited facts", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const { profile, file, index } = resumeFixture("No fundé Sensa Vision en 2020. En 2026 fundé Sensa Vision.",
+    "Si Sensa Vision se fundó en 2025, el dato todavía está por confirmar.");
+  mockProvider(t, () => assert.fail("Dates use the verified excerpts"), null, queryFixture([profile, file, index]),
+    { topic: "about", dates: [sensa] });
+  const stream = await (await streamAgentChat(chatRequest(undefined, { text: "¿Cuándo fundó Sensa Vision?" }))).text();
+  assert.match(stream, /Sensa Vision.*2026.*Sobre mí/);
+  assert.doesNotMatch(stream, /2020|2025|\/es\/curriculum/);
+});
+
+test("an explicit employment range in the résumé can disagree with the published job start", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const { profile, file, index } = resumeFixture(biography,
+    "EXPERIENCIA LABORAL\nSensa Vision | Desarrollador de software | 2021 – 2023");
+  const job = { _id: "job", _type: "job", name: "Sensa Vision", years: { startYear: 2020, endYear: 2023 } };
+  mockProvider(t, () => assert.fail("Employment dates are rendered by the server"), null, queryFixture([profile, file, index, job]),
+    { topic: "about", dates: [{ entity: "Sensa Vision", event: "employment_start" }] });
+  const stream = await (await streamAgentChat(chatRequest(undefined, { text: "¿En qué año empezó a trabajar Ulises en Sensa Vision?" }))).text();
+  assert.match(stream, /Inicio del empleo.*2020.*Sobre mí.*2021.*Currículum/);
+  assert.match(stream, /"url":"\/es\/curriculum\/file-aa11-pdf"/);
+  assert.doesNotMatch(stream, /2026/);
+});
+
+test("an incomplete answer retains verified dates and excludes dates attached to a different event", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const { profile, file, index } = resumeFixture("En 2020 trabajé por mi cuenta y años más tarde fundé Triddi. En 2026, Ulises fundó Sensa Vision.", "Triddi: inicio de empleo en 2021.");
+  mockProvider(t, () => assert.fail("The server can render available dates"), null, queryFixture([profile, file, index]),
+    { topic: "about", dates: [triddi, sensa] });
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿Cuándo fundó Triddi y Sensa Vision?" }));
+  const stream = await response.text();
+  assert.match(stream, /No encontré una fecha confirmada para \*\*Triddi/);
+  assert.match(stream, /Sensa Vision.*2026/);
+  assert.match(stream, /"url":"\/es\/about"/);
+  assert.doesNotMatch(stream, /2020|2021|"url":"\/es\/curriculum"/);
+});
+
+test("a general project answer cannot stream an unsupported year copied from history or split across chunks", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const history = [{ id: "prior", role: "assistant", parts: [{ type: "text", text: "Ulises trabajó en Sensa Vision y en impresión 3D." }] }];
+  const portfolio = { _id: "portfolio", _type: "project", name: "Portafolio", slug: { current: "portafolio" }, readyToPublish: true };
+  mockProvider(t, () => modelReply(modelChunk({ content: "Fundó Sensa Vision en 20" }) + modelChunk({ content: "20." }, "stop")),
+    null, queryFixture([portfolio]), "projects");
+  const response = await streamAgentChat(chatRequest(undefined, { history, text: "¿Qué proyectos ha hecho Ulises?" }));
+  const stream = await response.text();
+  assert.doesNotMatch(stream, /2020|"delta":"20"/);
+  assert.match(stream, /un año sin confirmar/);
+});
+
+test("streaming preserves a published resolution and a version number", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const portfolio = { _id: "p", _type: "project", name: "Portafolio", slug: { current: "portafolio" }, readyToPublish: true,
+    shortDescription: "Resolución 1920 × 1080 en la versión 2024.1." };
+  mockProvider(t, () => modelReply(modelChunk({ content: "La ficha dice que la resolución está en 19" })
+    + modelChunk({ content: "20 × 1080 en la versión 2024.1." }, "stop")), null, queryFixture([portfolio]), "projects");
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿Qué resolución usa el proyecto del portafolio?" }));
+  const text = (await response.text()).split("\n").filter((line) => line.startsWith("data: {"))
+    .map((line) => JSON.parse(line.slice(6))).filter((part) => part.type === "text-delta").map((part) => part.delta).join("");
+  assert.match(text, /1920 × 1080.*2024\.1/);
+  assert.doesNotMatch(text, /sin confirmar/);
+});
+
+test("the published résumé can supply the only evidence or be shared from a follow-up", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const { profile, file, index } = resumeFixture("Ulises desarrolla software.", "En el programa Orbit diseñó un sensor para cultivos.");
+  const read = queryFixture([profile, file, index]);
+  mockProvider(t, () => assert.fail("The résumé can be served with a verified excerpt or download"), null, read, (messages) =>
+    messages.at(-1).content === "¿Me lo compartes?" ? { topic: "about", section: "resume" }
+      : messages.at(-1).content.includes("descargar") ? { topic: "contact" }
+      : { topic: "about", section: "resume", query: "Orbit" });
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿En qué consistió el programa Orbit de Ulises?" }));
+  const evidence = await response.text();
+  assert.match(evidence, /diseñó un sensor/);
+  assert.match(evidence, /"url":"\/es\/curriculum\/file-aa11-pdf"/);
+  assert.doesNotMatch(evidence, /"url":"\/es\/about"/);
+
+  const history = [{ id: "r", role: "assistant", parts: [{ type: "text", text: "La información aparece en el currículum de Ulises." }] }];
+  const followUp = await streamAgentChat(chatRequest(undefined, { history, text: "¿Me lo compartes?" }));
+  assert.match(await followUp.text(), /descargar el currículum.*\n[\s\S]*"url":"\/es\/curriculum"/);
+  const direct = await streamAgentChat(chatRequest(undefined, { text: "¿Dónde puedo descargar el currículum de Ulises?" }));
+  assert.match(await direct.text(), /descargar el currículum.*\n[\s\S]*"url":"\/es\/curriculum"/);
+});
+
+test("a download with a courtesy prefix or a project question keeps each requested action", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const { profile, file } = resumeFixture(biography, "");
+  const portfolio = { _id: "p", _type: "project", name: "Portafolio", slug: { current: "portafolio" }, readyToPublish: true };
+  const read = t.mock.fn(queryFixture([profile, file, portfolio]));
+  mockProvider(t, () => assert.fail("The response is based on verified links and the list"), null, read, (messages) =>
+    messages.at(-1).content.includes("proyectos") ? { topic: "about", section: "all", includeProjects: true } : { topic: "contact" });
+
+  const mix = "¿Dónde puedo descargar el currículum de Ulises y qué proyectos ha hecho?";
+  const stream = await (await streamAgentChat(chatRequest(undefined, { text: mix }))).text();
+  assert.match(stream, /"url":"\/es\/curriculum"/);
+  assert.match(stream, /"url":"\/es\/projects\/portafolio"/);
+  assert.equal(read.mock.callCount(), 2);
+  const courteous = await (await streamAgentChat(chatRequest(undefined, { text: "Cuando puedas, compárteme el currículum de Ulises." }))).text();
+  assert.match(courteous, /"url":"\/es\/curriculum"/);
+  assert.equal(read.mock.callCount(), 3);
+});
+
+test("a date and download share a single consultation and return partial results if projects fail", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const { profile, file } = resumeFixture(biography, "");
+  const read = queryFixture([profile, file]);
+  mockProvider(t, () => assert.fail("Date and download render from site evidence"), null, (request, query) =>
+    query.includes("hideFromProjects") ? Response.json({ error: { message: "Unavailable" } }, { status: 400 }) : read(request, query),
+  { topic: "projects", dates: [{ ...sensa, entity: "Ulises Sensa Vision y Triddi" }] });
+  const text = "¿Qué proyectos hizo Ulises, cuándo fundó Ulises Sensa Vision y Triddi y dónde descargo el currículum?";
+  const stream = await (await streamAgentChat(chatRequest(undefined, { text }))).text();
+  assert.match(stream, /No pude confirmar el listado.*Sensa Vision.*2026/s);
+  assert.match(stream, /Triddi.*2024/);
+  assert.match(stream, /"url":"\/es\/about"/);
+  assert.match(stream, /"url":"\/es\/curriculum"/);
+  assert.doesNotMatch(stream, /Ulises Sensa Vision|"url":"\/es\/projects\//);
+});
+
+test("the stable résumé route follows a replaced file and ignores a draft or missing locale", async (t) => {
+  const { profile, file } = resumeFixture("", "");
+  const nextFile = resumeAsset("bb22");
+  const draft = { ...profile, _id: "drafts.profile", resumeURL: { asset: { _ref: nextFile._id } } };
+  const read = queryFixture([profile, file, draft, nextFile]);
+  mockProvider(t, () => assert.fail("The download never calls the model"), null, read);
+  const request = () => new Request("http://localhost/es/curriculum");
+  const first = await getResumeDownload(request(), { params: Promise.resolve({ locale: "es" }) });
+  assert.equal(first.status, 307);
+  assert.equal(new URL(first.headers.get("location")).pathname, "/files/fixture/test/aa11.pdf");
+  assert.equal(new URL(first.headers.get("location")).searchParams.get("dl"), "Ulises Sánchez - CV.pdf");
+  const cited = () => getCitedResume(request(), { params: Promise.resolve({ locale: "es", assetId: file._id }) });
+  assert.equal((await cited()).headers.get("location"), first.headers.get("location"));
+  profile.resumeURL.asset._ref = nextFile._id;
+  const second = await getResumeDownload(request(), { params: Promise.resolve({ locale: "es" }) });
+  assert.equal(new URL(second.headers.get("location")).pathname, "/files/fixture/test/bb22.pdf");
+  const withdrawn = await cited();
+  assert.equal(withdrawn.status, 410);
+  assert.equal(withdrawn.headers.get("location"), null);
+  assert.match(await withdrawn.text(), /versión del currículum citada.*ya no está publicada/);
+  process.env.ENGLISH_ENABLED = "true";
+  assert.equal((await getResumeDownload(request(), { params: Promise.resolve({ locale: "en" }) })).status, 404);
+});
+
+test("a supported non-PDF attachment can be downloaded without becoming citation evidence", async (t) => {
+  const { profile } = resumeFixture("", "");
+  const file = { _id: "file-aa11-docx", _type: "sanity.fileAsset", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    url: "https://cdn.sanity.io/files/fixture/test/aa11.docx" };
+  profile.resumeURL.asset._ref = file._id;
+  mockProvider(t, () => assert.fail("The download does not call the model"), null, queryFixture([profile, file]));
+  const request = new Request("http://localhost/es/curriculum");
+  const response = await getResumeDownload(request, { params: Promise.resolve({ locale: "es" }) });
+  assert.equal(response.status, 307);
+  assert.equal(new URL(response.headers.get("location")).searchParams.get("dl"), "Ulises Sánchez - CV.docx");
+});
+
+test("the download distinguishes missing résumés from CMS failures and deadlines", async (t) => {
+  let mode = "missing";
+  const timeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, "timeout", (ms) => timeout(ms === 3000 ? 20 : ms));
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    if (mode === "missing") return Response.json({ result: null });
+    if (mode === "failure") return Response.json({ error: { message: "CMS failure" } }, { status: 400 });
+    const { signal } = new Request(input, init);
+    return new Promise((_, reject) => {
+      if (signal.aborted) reject(signal.reason);
+      else signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  });
+  for (const [next, status] of [["missing", 404], ["failure", 503], ["timeout", 504]]) {
+    mode = next;
+    const response = await getResumeDownload(new Request("http://localhost/es/curriculum"), { params: Promise.resolve({ locale: "es" }) });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+  }
 });
 
 test("a failed content read is distinct from an unpublished article", async (t) => {

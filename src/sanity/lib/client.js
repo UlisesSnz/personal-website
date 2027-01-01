@@ -12,7 +12,7 @@ export const client = createClient({
     filter: (props) => {
       const structuralFields = [
         'slug', 'language', 'key', 'date', 'url', 'href', 'alt',
-        'githubUrl', 'projectUrl', 'resumeURL', 'startYear', 'endYear',
+        'githubUrl', 'projectUrl', 'resumeURL', 'resumeExtension', 'startYear', 'endYear',
       ];
       return !props.sourcePath.some((field) => structuralFields.includes(field))
         && props.filterDefault(props);

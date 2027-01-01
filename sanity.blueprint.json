@@ -3,6 +3,24 @@
   "blueprintVersion": "2024-10-01",
   "resources": [
     {
+      "type": "sanity.function.document",
+      "name": "index-resume",
+      "displayName": "Indexar currículum público para Bug",
+      "src": "functions/index-resume",
+      "runtime": "nodejs24.x",
+      "autoResolveDeps": false,
+      "timeout": 30,
+      "event": {
+        "on": ["create", "update"],
+        "filter": "_type == 'profile' && (delta::operation() == 'create' || delta::changedAny((resumeURL.asset._ref, language)))",
+        "projection": "{_id}",
+        "resource": {
+          "type": "dataset",
+          "id": "5ra9quwh.production"
+        }
+      }
+    },
+    {
       "type": "sanity.function.sync-tag-invalidate",
       "name": "invalidate-tags",
       "displayName": "Invalidar caché de contenido publicado",

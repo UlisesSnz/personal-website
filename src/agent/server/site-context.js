@@ -3,13 +3,23 @@ import "server-only";
 import { jsonSchema, tool } from "ai";
 import { MAX_CHAT_MESSAGE_LENGTH } from "@/agent/chat-messages";
 import { getPublishedAbout, getPublishedBugProjects, getPublishedBugSkills, searchPublishedAbout, searchPublishedArticles, searchPublishedContent } from "@/sanity/lib/bug-content";
+import { getPublishedResume } from "@/sanity/lib/published-resume";
+import { answerDates, asksForDate, asksToVerifyDate, dateEvents } from "./date-evidence";
 
 const topics = ["projects", "technologies", "contact", "construction", "about", "recommendations"];
 const intents = ["acknowledge", "greet", "time_on_site", "request", "clarify"];
 const contextActions = ["converse", "lookup", "clarify"];
-const routeFields = ["action", "topic", "request", "query", "contentType", "section"];
+const routeFields = ["action", "topic", "request", "query", "contentType", "section", "dates", "includeProjects", "resumeOnly", "verify", "includeResumeDownload"];
 const contentTypes = ["article", "project", "both"];
-const aboutSections = ["all", "profile", "experience", "education", "theme"];
+const aboutSections = ["all", "profile", "experience", "education", "theme", "resume"];
+const dateTargetsSchema = { type: "array", minItems: 1, maxItems: 4, items: {
+  type: "object",
+  properties: {
+    entity: { type: "string", maxLength: 100, description: "Exactly one company, workplace, role, school or study program. Use separate entries when the visitor names multiple entities." },
+    event: { type: "string", enum: dateEvents },
+  },
+  required: ["entity", "event"], additionalProperties: false,
+}, description: "Include every entity and type of event requested. Never supply a proposed date." };
 const readTimeout = 3000;
 const stopWords = new Set("the and with for from about using what how does has have can could that this into some any me you on of in to or my it work building something sobre para con los las el la un una unos unas del por que como este esta esos esas quien tiene tengo utiliza uses use quiero puedo puedes algunos algunas algo recomendar recomienda recomiendas recommend suggest recomiendame recomendame sugiereme proyectos proyecto projects project posts post articulo articulos articles article desarrollo contenido content blog guias guia guide guides en al su mi nos".split(" "));
 const sentences = {
@@ -108,6 +118,27 @@ function aboutSource(locale) {
   return { title: locale === "es" ? "Sobre mí" : "About", url: `/${locale}/about` };
 }
 
+function resumeSource(locale, assetId) {
+  const title = locale === "es" ? "Currículum" : "Résumé";
+  const url = `/${locale}/curriculum`;
+  return assetId
+    ? { title: locale === "es" ? `${title} · versión citada` : `${title} · cited version`, url: `${url}/${assetId}` }
+    : { title: locale === "es" ? `Descargar ${title.toLowerCase()}` : "Download résumé", url };
+}
+
+function downloadPart(locale, result) {
+  if (result.status === "rejected") {
+    return { text: locale === "es" ? "No pude consultar el enlace del currículum." : "I couldn't check the résumé download.", sources: [] };
+  }
+  if (!result.value) {
+    return { text: locale === "es" ? "No hay un currículum publicado para este idioma." : "There is no published résumé for this language.", sources: [] };
+  }
+  return {
+    text: locale === "es" ? "Aquí puedes descargar el currículum publicado de Ulises." : "You can download Ulises's published résumé here.",
+    sources: [resumeSource(locale)],
+  };
+}
+
 function normalizedText(value) {
   return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
 }
@@ -197,7 +228,52 @@ function technologyReplyWithQuestions(locale, skills) {
     : `Ulises lists these technologies and skills in his profile:\n\n${examples}\n\nYou can also ask me:\n\n- Which projects has he used these technologies in?\n- What is Ulises's professional experience?`;
 }
 
-async function readContext({ topic, query, section, contentType }, locale, signal) {
+function projectList(projects) {
+  return (projects ?? []).map(({ title, summary }) => `- **${title}**${summary ? ` · ${summary}` : ""}`).join("\n");
+}
+
+function projectPart(locale, result) {
+  return projectList(result?.projects) || (locale === "es" ? "No pude confirmar el listado de proyectos." : "I couldn't confirm the project list.");
+}
+
+function resumeExcerpt(resume, locale, query, all) {
+  const pages = resume?.pages?.map(({ text }) => text) ?? [];
+  if (all && !query) return shortText(normalizedText(pages[0]), 650);
+  return relevantExcerpt(locale, searchWords(query), ...pages);
+}
+
+function quoteResume(locale, excerpt) {
+  return locale === "es" ? `En el currículum de Ulises figura: «${excerpt}»` : `Ulises's résumé states: “${excerpt}”`;
+}
+
+async function readDateContext(input, locale, signal) {
+  const includeProjects = input.topic === "projects" || input.includeProjects;
+  const [profile, curriculum, list] = await Promise.allSettled([
+    input.resumeOnly ? null : getPublishedAbout(locale, "all", signal),
+    getPublishedResume(locale, signal, true),
+    includeProjects ? readContext({ topic: "projects" }, locale, signal) : null,
+  ]);
+  const { lines, sources } = answerDates({
+    targets: input.dates,
+    about: profile.value,
+    resume: curriculum.value,
+    aboutSource: aboutSource(locale),
+    resumeSource: resumeSource(locale, curriculum.value?.assetId),
+    resumeOnly: input.resumeOnly,
+    verify: input.verify,
+    request: input.request,
+    previousAssistant: input.previousAssistant,
+    locale,
+  });
+  const projects = includeProjects ? projectPart(locale, list.value) : "";
+  const download = input.includeResumeDownload ? downloadPart(locale, curriculum) : { text: "", sources: [] };
+  return {
+    status: "available", reply: [projects, ...lines, download.text].filter(Boolean).join("\n\n"),
+    sources: [...(list.value?.sources ?? []), ...sources, ...download.sources],
+  };
+}
+
+async function readContext({ topic, request = "", query, section, contentType, includeProjects, resumeOnly }, locale, signal, sharedResume) {
   switch (topic) {
     case "projects": {
       const documents = await getPublishedBugProjects(locale, signal);
@@ -239,25 +315,65 @@ async function readContext({ topic, query, section, contentType }, locale, signa
         : { status: "not_found" };
     }
     case "about": {
+      const resumeRead = (sharedResume ?? getPublishedResume(locale, signal, true)).catch(() => null);
+      if (resumeOnly) {
+        const [resume, list] = await Promise.all([
+          resumeRead,
+          includeProjects ? readContext({ topic: "projects" }, locale, signal).catch(() => null) : null,
+        ]);
+        const excerpt = resumeExcerpt(resume, locale, query, true);
+        if (!excerpt && !includeProjects) return { status: "not_found" };
+        return {
+          status: "available", reply: [excerpt ? quoteResume(locale, excerpt) : directReplies[locale].not_found,
+            includeProjects && projectPart(locale, list)].filter(Boolean).join("\n\n"),
+          sources: [...(excerpt ? [resumeSource(locale, resume.assetId)] : []), ...(list?.sources ?? [])],
+        };
+      }
       if (section !== "theme" || !query) {
-        const about = await getPublishedAbout(locale, section === "theme" ? "all" : section, signal);
+        const [profile, resume, list] = await Promise.allSettled([
+          getPublishedAbout(locale, section === "theme" ? "all" : section, signal),
+          resumeRead,
+          includeProjects ? readContext({ topic: "projects" }, locale, signal) : null,
+        ]);
+        const about = profile.value;
         const hasContent = Object.values(about ?? {}).some((value) => Array.isArray(value) ? value.length > 0 : Boolean(value));
-        return hasContent ? { status: "available", about, sources: [aboutSource(locale)] } : { status: "not_found" };
+        const excerpt = resumeExcerpt(resume.value, locale, request);
+        const supplement = [includeProjects && projectPart(locale, list.value), excerpt && quoteResume(locale, excerpt)].filter(Boolean).join("\n\n");
+        const sources = [
+          ...(hasContent ? [aboutSource(locale)] : []),
+          ...(list.value?.sources ?? []),
+          ...(excerpt ? [resumeSource(locale, resume.value.assetId)] : []),
+        ];
+        if (hasContent) return { status: "available", about, supplement, sources };
+        if (supplement) return { status: "available", reply: supplement, sources };
+        if (profile.status === "rejected") throw profile.reason;
+        return { status: "not_found" };
       }
 
       const search = searchInput(query);
-      const [about, related] = await Promise.all([
+      const [about, related, resume, list] = await Promise.allSettled([
         searchPublishedAbout(locale, search, signal),
-        searchPublishedContent(locale, ["article", "project"], search, signal).catch(() => []),
+        searchPublishedContent(locale, ["article", "project"], search, signal),
+        resumeRead,
+        includeProjects ? readContext({ topic: "projects" }, locale, signal) : null,
       ]);
-      const evidence = aboutEvidence(about, locale, query);
-      const recommendations = recommendationsFor(related, locale, query, 1);
-      if (!evidence.length && !recommendations.length) return { status: "not_found" };
+      const evidence = aboutEvidence(about.value, locale, query);
+      const recommendations = recommendationsFor(related.value, locale, query, 1);
+      const excerpt = resumeExcerpt(resume.value, locale, query);
+      const projects = includeProjects ? projectPart(locale, list.value) : "";
+      if (!evidence.length && !recommendations.length && !excerpt && !projects) {
+        if (about.status === "rejected") throw about.reason;
+        return { status: "not_found" };
+      }
       return {
         status: "available",
-        reply: aboutThemeReply(locale, evidence),
+        reply: [
+          (evidence.length || recommendations.length) && aboutThemeReply(locale, evidence),
+          excerpt && quoteResume(locale, excerpt),
+          projects,
+        ].filter(Boolean).join("\n\n"),
         recommendations,
-        sources: evidence.length ? [aboutSource(locale)] : [],
+        sources: [...(evidence.length ? [aboutSource(locale)] : []), ...(excerpt ? [resumeSource(locale, resume.value.assetId)] : []), ...(list.value?.sources ?? [])],
       };
     }
     case "recommendations": {
@@ -270,6 +386,24 @@ async function readContext({ topic, query, section, contentType }, locale, signa
   }
 }
 
+async function readContextWithDownload(input, locale, signal) {
+  const downloadOnly = input.topic === "about" && input.section === "resume";
+  const asset = getPublishedResume(locale, signal, input.topic === "about" && !downloadOnly);
+  const [primary, resume] = await Promise.allSettled([
+    downloadOnly ? null : readContext(input, locale, signal, asset),
+    asset,
+  ]);
+  const download = downloadPart(locale, resume);
+  const result = primary.value;
+  const sources = [...(result?.sources ?? []), ...download.sources];
+  const projects = projectList(result?.projects);
+  if (!downloadOnly && result?.status === "available" && !result.reply && !projects && !directReplies[locale][input.topic]) {
+    return { ...result, supplement: [result.supplement, download.text].filter(Boolean).join("\n\n"), sources };
+  }
+  const text = downloadOnly ? "" : projects || result?.reply || directReplies[locale][result?.status === "available" ? input.topic : result?.status ?? "unavailable"];
+  return { ...result, status: "available", reply: [text, download.text].filter(Boolean).join("\n\n"), sources };
+}
+
 async function resolveTurn(input, locale, signal) {
   switch (input.action) {
     case "converse":
@@ -277,6 +411,8 @@ async function resolveTurn(input, locale, signal) {
     case "clarify":
       return { status: "clarification_needed" };
     case "lookup":
+      if (input.dates?.length) return readDateContext(input, locale, signal);
+      if (input.includeResumeDownload) return readContextWithDownload(input, locale, signal);
       return readContext(input, locale, signal);
   }
 }
@@ -290,8 +426,30 @@ function invalidInput(message) {
   return { success: false, error: new Error(message) };
 }
 
+function validDateTargets(value) {
+  return Array.isArray(value) && value.length > 0 && value.length <= 4 && value.every((target) =>
+    hasOnlyFields(target, ["entity", "event"]) && typeof target.entity === "string"
+    && target.entity.length <= 100 && /[\p{L}\p{N}]/u.test(target.entity) && dateEvents.includes(target.event));
+}
+
+function courtesyReply(value) {
+  return typeof value === "string" && value.length <= 150 && !/[\n\r<>\[\]?¿\p{N}]|https?:|www\./iu.test(value)
+    ? value.trim() : "";
+}
+
 function requestText(value) {
   return foldText(normalizedText(value)).replace(/^[¿?¡!.,:;"'“”«»\s]+|[¿?¡!.,:;"'“”«»\s]+$/g, "");
+}
+
+function asksForResumeDownload(request) {
+  const text = requestText(request);
+  const clauses = text.split(/[?¿!¡.;]+|\s+(?:y|and|tambien|also)\s+|,\s*/);
+  return clauses.some((clause) => /\b(?:curriculum|curriculo|cv|resume|hoja de vida)\b/.test(clause)
+    && /^(?:(?:donde|como|where|how)\b.{0,70}\b(?:descarg\w*|download|acceder|bajar)|(?:me )?(?:puedes? |can you )?(?:compart\w*|envia\w*|pasame|dame|send|share|downloads?|descarg\w*)\b|(?:el )?(?:enlace|link)\b)/.test(clause.trim()));
+}
+
+function asksForProjectList(request) {
+  return /\b(?:que|cuales?|what|which|lista|list)\s+(?:(?:los|sus|his)\s+)?(?:proyectos|projects)\b/.test(requestText(request));
 }
 
 function recommendationFollowUp(previousMessage, request) {
@@ -311,10 +469,39 @@ export function createSiteContext(locale, messages) {
   const reads = new Map();
   const results = new Map();
   const decisions = [];
-  const currentText = requestText(messages.at(-1).parts[0].text);
+  const currentTurn = messages.at(-1).parts[0].text;
+  const currentText = requestText(currentTurn);
   const previousUserText = messages.slice(0, -1).findLast(({ role }) => role === "user")?.parts[0].text;
+  const previousAssistant = messages.slice(0, -1).findLast(({ role }) => role === "assistant")?.parts[0].text;
   const wantsFollowUpQuestions = asksForFollowUpQuestions(currentText);
   const getDecision = () => decisions.length === 1 ? decisions[0] : undefined;
+  const matchesRequest = (value) => {
+    const decision = getDecision();
+    return decision?.intent === "request" && typeof value === "string" && value.length <= MAX_CHAT_MESSAGE_LENGTH
+      && requestText(value) === requestText(decision.request);
+  };
+
+  async function executeContext(input, { abortSignal }) {
+    const key = JSON.stringify(input);
+    abortSignal?.throwIfAborted();
+    if (!reads.has(key)) {
+      if (reads.size > 0) return { topic: input.topic, status: "context_already_selected" };
+      const deadline = AbortSignal.timeout(readTimeout);
+      const signal = abortSignal ? AbortSignal.any([abortSignal, deadline]) : deadline;
+      reads.set(key, resolveTurn(input, locale, signal).catch(() => {
+        abortSignal?.throwIfAborted();
+        return { status: "unavailable" };
+      }));
+    }
+
+    const result = await reads.get(key);
+    abortSignal?.throwIfAborted();
+    for (const source of result.sources ?? []) sources.set(source.url, source);
+    for (const recommendation of result.recommendations ?? []) recommendations.set(recommendation.url, recommendation);
+    results.set(key, { topic: input.topic, ...result });
+    const { supplement, ...context } = result;
+    return { topic: input.topic, ...context };
+  }
 
   const turnTool = tool({
     description: "Classify the intent of the visitor's current message before consulting earlier turns.",
@@ -323,12 +510,13 @@ export function createSiteContext(locale, messages) {
       properties: {
         intent: { type: "string", enum: intents },
         request: { type: "string", maxLength: MAX_CHAT_MESSAGE_LENGTH, description: "Verbatim span of the visitor's request. Empty for other intents." },
+        reply: { type: "string", maxLength: 150, description: "Only for acknowledge: one short reply in the chat language adapted to the visitor's wording; no facts, links or questions." },
       },
       required: ["intent", "request"],
       additionalProperties: false,
     }, {
       validate(value) {
-        if (!hasOnlyFields(value, ["intent", "request"]) || !intents.includes(value.intent)
+        if (!hasOnlyFields(value, ["intent", "request", "reply"]) || !intents.includes(value.intent)
           || typeof value.request !== "string" || value.request.length > MAX_CHAT_MESSAGE_LENGTH) {
           return invalidInput("Invalid visitor intent.");
         }
@@ -339,7 +527,8 @@ export function createSiteContext(locale, messages) {
         if (value.intent === "request" ? !isQuoted : value.request !== "") {
           return invalidInput("The request must come from the current message.");
         }
-        return { success: true, value: { intent: value.intent, request } };
+        const reply = value.intent === "acknowledge" ? courtesyReply(value.reply) : "";
+        return { success: true, value: { intent: value.intent, request, ...(reply ? { reply } : {}) } };
       },
     }),
     execute(input) {
@@ -358,33 +547,62 @@ export function createSiteContext(locale, messages) {
         request: { type: "string", maxLength: MAX_CHAT_MESSAGE_LENGTH, description: "Copy the request from the classify_turn result verbatim." },
         query: { type: "string", maxLength: 160, description: "Brief topical search phrase for recommendations or about/theme. Keep important names and useful synonyms, such as 'domótica Home Assistant' for home automation. Resolve follow-ups using the previous topic." },
         contentType: { type: "string", enum: contentTypes, description: "For recommendations, choose article, project, or both according to the visitor's request." },
-        section: { type: "string", enum: aboutSections, description: "For about, choose a factual section, all for a general biography, or theme with a query for relevant experience and examples." },
+        section: { type: "string", enum: aboutSections, description: "For about, choose resume when asked to download the résumé, all for a general biography, or theme with a query for relevant experience and examples." },
+        dates: dateTargetsSchema,
+        includeProjects: { type: "boolean", description: "For about, true if the current request also asks for a portfolio list." },
+        includeResumeDownload: { type: "boolean", description: "True if the current request also asks to share the résumé link." },
+        resumeOnly: { type: "boolean", description: "For about or date requests, true when explicitly asking what the résumé says." },
+        verify: { type: "boolean", description: "For date requests, true if the visitor is asking where an earlier date came from or challenging it." },
       },
       required: ["action", "topic", "request"],
       additionalProperties: false,
     }, {
       validate(value) {
-        const decision = getDecision();
-        if (decision?.intent !== "request" || !hasOnlyFields(value, routeFields)
-          || !contextActions.includes(value.action) || typeof value.request !== "string"
-          || value.request.length > MAX_CHAT_MESSAGE_LENGTH
-          || requestText(value.request) !== requestText(decision.request)) {
+        if (!hasOnlyFields(value, routeFields) || !contextActions.includes(value.action) || !matchesRequest(value.request)) {
           return invalidInput("The route must match the classified request.");
         }
-        const { action, topic, query, contentType, section } = value;
+        const decision = getDecision();
+        const { action, topic, query, contentType, section, dates, includeProjects, resumeOnly, verify, includeResumeDownload } = value;
+        const explicitDownload = asksForResumeDownload(currentTurn);
+        const wantsProjects = Boolean(includeProjects) || asksForProjectList(currentTurn);
         if (action !== "lookup") {
-          return topic === "none" && query === undefined && contentType === undefined && section === undefined
-            ? { success: true, value: { action } }
-            : invalidInput("A conversational route cannot select site content.");
+          if (topic !== "none" || Object.keys(value).some((key) => !["action", "topic", "request"].includes(key))) {
+            return invalidInput("A conversational route cannot select site content.");
+          }
+          if (explicitDownload) return { success: true, value: {
+            action: "lookup", topic: wantsProjects ? "projects" : "about", section: "resume", includeResumeDownload: true,
+          } };
+          return { success: true, value: { action: asksForDate(decision.request) ? "clarify" : action } };
         }
         if (!topics.includes(topic)
           || (query !== undefined && ((topic !== "recommendations" && topic !== "about") || typeof query !== "string" || query.length > 160))
           || (contentType !== undefined && (topic !== "recommendations" || !contentTypes.includes(contentType)))
           || (section !== undefined && (topic !== "about" || !aboutSections.includes(section)))
-          || (topic === "about" && section !== undefined && section !== "theme" && Boolean(query?.trim()))) {
+          || (topic === "about" && section !== undefined && !["theme", "resume"].includes(section) && Boolean(query?.trim()))
+          || (dates !== undefined && (!(topic === "about" || topic === "projects") || !validDateTargets(dates)))
+          || (includeProjects !== undefined && typeof includeProjects !== "boolean")
+          || (includeResumeDownload !== undefined && typeof includeResumeDownload !== "boolean")
+          || (resumeOnly !== undefined && (!(topic === "about" || dates?.length) || typeof resumeOnly !== "boolean"))
+          || (verify !== undefined && (!dates?.length || typeof verify !== "boolean"))) {
           return invalidInput("Invalid options for the selected site topic.");
         }
         const searchQuery = query?.trim() ?? "";
+        const wantsDownload = explicitDownload || Boolean(includeResumeDownload) || (section === "resume" && !searchQuery);
+        const containsOtherRequest = /\b(?:contact\w*|contactar|correo|email|estudios|experiencia|trayectoria|biografia|education|experience|biography)\b/.test(currentText);
+        const downloadRoute = section === "resume" && !searchQuery;
+        const inferredDownloadRoute = explicitDownload && ["about", "contact"].includes(topic)
+          && (!section || section === "all") && !searchQuery && !containsOtherRequest;
+        if (downloadRoute || inferredDownloadRoute) {
+          return { success: true, value: {
+            action, topic: wantsProjects ? "projects" : "about", section: "resume", includeResumeDownload: true,
+          } };
+        }
+        if (!dates?.length && section !== "resume" && ["about", "projects"].includes(topic) && asksForDate(decision.request)) {
+          return { success: true, value: { action: "clarify" } };
+        }
+        if (topic === "about" && section === "resume" && searchQuery) {
+          return { success: true, value: { action, topic, section: "theme", query: searchQuery, resumeOnly: true, includeResumeDownload: wantsDownload, includeProjects: wantsProjects } };
+        }
         // A bare change of content type can continue the immediately preceding recommendation.
         const followUp = currentText === requestText(decision.request)
           && (topic === "projects" || (topic === "recommendations" && !searchQuery))
@@ -395,47 +613,70 @@ export function createSiteContext(locale, messages) {
         return { success: true, value: {
           action,
           topic,
+          request: decision.request,
           query: searchQuery,
           contentType: contentType ?? "both",
           section: section ?? (searchQuery ? "theme" : "all"),
+          dates,
+          includeProjects: topic === "about" && wantsProjects,
+          includeResumeDownload: wantsDownload,
+          resumeOnly,
+          verify,
+          previousAssistant: verify ? previousAssistant : undefined,
         } };
       },
     }),
-    async execute(input, { abortSignal }) {
-      const key = JSON.stringify(input);
-      abortSignal?.throwIfAborted();
-      if (!reads.has(key)) {
-        // One context can provide both evidence and recommendations. Reuse it for identical tool calls.
-        if (reads.size > 0) return { topic: input.topic, status: "context_already_selected" };
-        const deadline = AbortSignal.timeout(readTimeout);
-        const signal = abortSignal ? AbortSignal.any([abortSignal, deadline]) : deadline;
-        reads.set(key, resolveTurn(input, locale, signal).catch(() => {
-          abortSignal?.throwIfAborted();
-          return { status: "unavailable" };
-        }));
-      }
+    execute: executeContext,
+  });
 
-      const result = await reads.get(key);
-      abortSignal?.throwIfAborted();
-      for (const source of result.sources ?? []) sources.set(source.url, source);
-      for (const recommendation of result.recommendations ?? []) recommendations.set(recommendation.url, recommendation);
-      results.set(key, { topic: input.topic, ...result });
-      return { topic: input.topic, ...result };
-    },
+  const dateTool = tool({
+    description: "Verify dates in the published evidence for the visitor's latest request.",
+    inputSchema: jsonSchema({
+      type: "object",
+      properties: {
+        request: { type: "string", maxLength: MAX_CHAT_MESSAGE_LENGTH },
+        dates: dateTargetsSchema,
+        includeProjects: { type: "boolean" },
+        includeResumeDownload: { type: "boolean", description: "True if the same request also asks for the résumé download." },
+        resumeOnly: { type: "boolean" },
+      },
+      required: ["request", "dates", "includeProjects", "resumeOnly"],
+      additionalProperties: false,
+    }, {
+      validate(value) {
+        if (!hasOnlyFields(value, ["request", "dates", "includeProjects", "resumeOnly", "includeResumeDownload"])
+          || !matchesRequest(value.request) || !validDateTargets(value.dates)
+          || typeof value.includeProjects !== "boolean" || typeof value.resumeOnly !== "boolean"
+          || (value.includeResumeDownload !== undefined && typeof value.includeResumeDownload !== "boolean")) {
+          return invalidInput("The dates must match the visitor's current request.");
+        }
+        const request = getDecision().request;
+        const verify = asksToVerifyDate(request);
+        return { success: true, value: {
+          action: "lookup", topic: "about", request, dates: value.dates, includeProjects: value.includeProjects || asksForProjectList(currentTurn),
+          includeResumeDownload: value.includeResumeDownload || asksForResumeDownload(currentTurn),
+          resumeOnly: value.resumeOnly, verify, previousAssistant: verify ? previousAssistant : undefined,
+        } };
+      },
+    }),
+    execute: executeContext,
   });
 
   return {
     turnTool,
     tool: siteTool,
+    dateTool,
     sources,
     get intent() { return getDecision()?.intent; },
+    get requestsDates() { return getDecision()?.intent === "request" && asksForDate(currentTurn); },
     get hasContext() { return results.size === 1; },
+    get supplement() { return results.values().next().value?.supplement; },
     clarification: directReplies[locale].clarification_needed,
     get recommendations() { return [...recommendations.values()].slice(0, 3); },
     get reply() {
       const intent = getDecision()?.intent;
       if (intent === "clarify") return directReplies[locale].clarification_needed;
-      if (intent && intent !== "request") return directReplies[locale][intent];
+      if (intent && intent !== "request") return getDecision().reply || directReplies[locale][intent];
       if (results.size !== 1) return undefined;
       const [{ topic, status, reply, skills }] = results.values();
       if (wantsFollowUpQuestions && topic === "technologies" && status === "available") {
