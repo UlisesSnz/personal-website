@@ -67,11 +67,13 @@ export async function streamAgentChat(request) {
     headers: requestId ? {
       "cf-aig-metadata": JSON.stringify({ source, requestId }),
     } : undefined,
-    onEnd({ finishReason, response }) {
+    onEnd({ finishReason, response, totalUsage }) {
       if (requestId) {
         const metadata = {
           requestId,
           finishReason,
+          outputTokens: totalUsage.outputTokens,
+          reasoningTokens: totalUsage.outputTokenDetails.reasoningTokens,
           gatewayRequestId: response.headers?.["cf-aig-request-id"],
           gatewayLogId: response.headers?.["cf-aig-log-id"],
         };

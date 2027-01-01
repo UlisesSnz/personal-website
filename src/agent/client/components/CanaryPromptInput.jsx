@@ -9,6 +9,7 @@ export default function CanaryPromptInput({
   compact = false,
   draft,
   inputRef,
+  label,
   leading,
   onDraftChange,
   onInputFocus,
@@ -28,7 +29,7 @@ export default function CanaryPromptInput({
       <textarea
         ref={inputRef}
         rows={compact ? 1 : 2}
-        aria-label={t("prompt")}
+        aria-label={label ?? t("prompt")}
         className="block min-w-0 flex-1 resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-dark/60 dark:placeholder:text-light/60 lg:text-base"
         placeholder={t("prompt")}
         value={draft}

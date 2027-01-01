@@ -92,6 +92,8 @@ test("production live mode streams a reply with the published personality", asyn
     const instructions = body.messages.find((message) => message.role === "system")?.content;
     assert.match(instructions, /Personality: Curioso y cercano\./);
     assert.match(instructions, /Answer in Spanish/);
+    assert.equal(body.max_tokens, 1024);
+    assert.deepEqual(body.chat_template_kwargs, { enable_thinking: false });
     assert.equal(JSON.parse(request.headers.get("cf-aig-metadata")).source, "bug-production");
 
     return new Response(modelChunk({ content: "Hola" }) + modelChunk({}, "stop") + "data: [DONE]\n\n", {
@@ -102,6 +104,23 @@ test("production live mode streams a reply with the published personality", asyn
   const response = await streamAgentChat(chatRequest());
   assert.equal(response.status, 200);
   assert.match(await response.text(), /"delta":"Hola"/);
+});
+
+test("a partial reply retains the length finish reason without exposing reasoning", async (t) => {
+  mockProvider(t, () => new Response(
+    modelChunk({ reasoning_content: "Private reasoning fixture" })
+    + modelChunk({ content: "Respuesta parcial" })
+    + modelChunk({}, "length")
+    + "data: [DONE]\n\n",
+    { headers: { "content-type": "text/event-stream" } },
+  ));
+
+  const response = await streamAgentChat(chatRequest());
+  const stream = await response.text();
+
+  assert.match(stream, /"delta":"Respuesta parcial"/);
+  assert.match(stream, /"type":"finish","finishReason":"length"/);
+  assert.doesNotMatch(stream, /Private reasoning fixture/);
 });
 
 test("Cloudflare rate limiting is reported to the client as a safe stream error", async (t) => {

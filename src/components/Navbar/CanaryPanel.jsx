@@ -277,7 +277,10 @@ export default function CanaryPanel({
               messages={messages}
               busy={busy}
               hasError={hasError}
+              failedMessageId={chat.failedMessageId}
               rateLimited={chat.rateLimited}
+              onRetry={chat.retryFailedMessage}
+              onReplace={chat.replaceFailedMessage}
             />
           </div>
         </div>

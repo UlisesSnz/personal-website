@@ -17,6 +17,11 @@ export function createCloudflareChatModel({ accountId, gatewayId, apiKey }) {
     name: "cloudflare-ai-gateway",
     baseURL: `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/v1`,
     apiKey,
+    includeUsage: true,
+    transformRequestBody: (body) => ({
+      ...body,
+      chat_template_kwargs: { enable_thinking: false },
+    }),
     headers: {
       "cf-aig-gateway-id": gatewayId,
       "cf-aig-skip-cache": "true",
