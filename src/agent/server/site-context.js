@@ -51,12 +51,34 @@ const directReplies = {
   },
 };
 
+const conversationalReplies = {
+  es: {
+    acknowledgment: /^(?:(?:ah|ok|vale|entiendo|entendido|de acuerdo|no te preocupes|no hay problema|muchas gracias|gracias)(?: |$))+$/,
+    acknowledgmentReply: "¡De acuerdo! Aquí estoy si necesitas algo más.",
+    tenure: /^(?:llevas (?:mucho tiempo|mucho|tiempo)|cuanto (?:tiempo )?llevas|desde cuando estas|cuando llegaste) (?:aqui|(?:en|a) (?:este sitio(?: web)?|esta (?:web|pagina)))$/,
+    tenureReply: "No tengo una fecha confirmada de cuándo llegué al sitio.",
+  },
+  en: {
+    acknowledgment: /^(?:(?:ah|ok|okay|i understand|i see|got it|no worries|no problem|thank you|thanks)(?: |$))+$/,
+    acknowledgmentReply: "Got it! I'm here if you need anything else.",
+    tenure: /^(?:(?:how long have you been|when did you arrive) (?:here|on this (?:site|website))|when did you join this (?:site|website))$/,
+    tenureReply: "I don't have a confirmed date for when I joined the site.",
+  },
+};
+
 function shortText(value, limit) {
   return typeof value === "string" ? value.trim().slice(0, limit) : "";
 }
 
 function foldText(value) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+export function getConversationalReply(locale, text) {
+  const rules = conversationalReplies[locale];
+  const latest = foldText(text).replace(/[\p{P}\s]+/gu, " ").trim();
+  if (rules.acknowledgment.test(latest)) return rules.acknowledgmentReply;
+  if (rules.tenure.test(latest)) return rules.tenureReply;
 }
 
 function searchWords(text) {
@@ -70,8 +92,21 @@ function searchInput(intent) {
   return { intent, entity, category, role, alias };
 }
 
+function asksForFollowUpQuestions(value) {
+  const asksWhatToAsk = /\b(?:que(?: mas| otras cosas)? (?:puedo|podria|deberia) preguntar(?:te)?|what(?: else| (?:other )?questions)? (?:can|could|should) i ask)\b/;
+  const asksForQuestions = /\b(?:recomiend\w*|recomendar\w*|sugier\w*|recommend\w*|suggest\w*) (?:(?:algunas|otras|un par de|a few|some|other) )?(?:preguntas|questions)\b/;
+  return asksWhatToAsk.test(value) || asksForQuestions.test(value);
+}
+
+function isTechnologyQuestion(value) {
+  const spanish = /(?:^|[.!?;])\s*¿?(?:con )?que (?:tecnologias|herramientas|lenguajes(?: de programacion)?) (?:trabaja|usa|utiliza|maneja|domina)\b/;
+  const english = /(?:^|[.!?;])\s*what (?:technologies|tools|programming languages) does (?:ulises|he) (?:use|work with|know)\b/;
+  return spanish.test(value) || english.test(value);
+}
+
 function isRecommendationRequest(text) {
   const value = foldText(text);
+  if (asksForFollowUpQuestions(value)) return false;
   return /\b(?:recomiend\w*|recomendar\w*|recommend\w*|sugier\w*|suggest\w*)\b/.test(value)
     && !/\b(?:no (?:me )?(?:recomiend\w*|recomendar\w*|sugier\w*)|(?:don't|do not) (?:recommend|suggest))\b/.test(value);
 }
@@ -193,6 +228,15 @@ function aboutThemeReply(locale, evidence) {
   return lines.join("\n\n");
 }
 
+function technologyReplyWithQuestions(locale, skills) {
+  const examples = skills.slice(0, 4)
+    .map(({ title, items }) => `- ${normalizedText(title)}: ${items.slice(0, 4).map(normalizedText).join(", ")}`)
+    .join("\n");
+  return locale === "es"
+    ? `Ulises lista estas tecnologías y habilidades en su perfil:\n\n${examples}\n\nTambién puedes preguntarme:\n\n- ¿En qué proyectos ha usado estas tecnologías?\n- ¿Qué experiencia profesional tiene Ulises?`
+    : `Ulises lists these technologies and skills in his profile:\n\n${examples}\n\nYou can also ask me:\n\n- Which projects has he used these technologies in?\n- What is Ulises's professional experience?`;
+}
+
 async function readContext({ topic, query, section, contentType }, locale, signal) {
   switch (topic) {
     case "projects": {
@@ -274,6 +318,9 @@ export function createSiteContext(locale, messages) {
   const reads = new Map();
   const results = new Map();
   const requestedRecommendation = recommendationRequest(messages);
+  const latest = foldText(messages.at(-1).parts[0].text);
+  const wantsFollowUpQuestions = asksForFollowUpQuestions(latest);
+  const asksTechnologiesFirst = wantsFollowUpQuestions && isTechnologyQuestion(latest);
 
   const siteTool = tool({
     description: "Read published site context. Choose about for Ulises's biography, work or studies; recommendations for content to read or explore; projects for a general portfolio list; technologies for his skills; contact; construction specifically for how Bug was built; or other for greetings and unrelated questions.",
@@ -294,8 +341,9 @@ export function createSiteContext(locale, messages) {
           && (value.contentType === undefined || contentTypes.includes(value.contentType))
           && (value.section === undefined || aboutSections.includes(value.section))) {
           const query = shortText(value.query, 160);
+          const topic = asksTechnologiesFirst ? "technologies" : requestedRecommendation ? "recommendations" : value.topic;
           return { success: true, value: {
-            topic: requestedRecommendation ? "recommendations" : value.topic,
+            topic,
             query: requestedRecommendation?.followUp ? requestedRecommendation.query : query || requestedRecommendation?.query || "",
             contentType: requestedRecommendation?.type ?? value.contentType ?? "both",
             section: value.section ?? (query ? "theme" : "all"),
@@ -333,7 +381,10 @@ export function createSiteContext(locale, messages) {
     get recommendations() { return [...recommendations.values()].slice(0, 3); },
     get reply() {
       if (results.size !== 1) return undefined;
-      const [{ topic, status, reply }] = results.values();
+      const [{ topic, status, reply, skills }] = results.values();
+      if (wantsFollowUpQuestions && topic === "technologies" && status === "available") {
+        return technologyReplyWithQuestions(locale, skills);
+      }
       return reply ?? directReplies[locale][status === "available" ? topic : status];
     },
   };

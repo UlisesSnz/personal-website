@@ -163,12 +163,16 @@ test("production live mode streams a reply with the published personality", asyn
     return new Response(modelChunk({ content: "Hola" }) + modelChunk({}, "stop") + "data: [DONE]\n\n", {
       headers: { "content-type": "text/event-stream" },
     });
-  }, { personality: "Curioso y cercano." });
+  }, { identity: "Canario virtual del sitio.", personality: "Curioso y cercano." });
 
   const response = await streamAgentChat(chatRequest());
   assert.equal(response.status, 200);
   assert.match(await response.text(), /"delta":"Hola"/);
   const instructions = gatewayBody.messages.find((message) => message.role === "system")?.content;
+  assert.match(instructions, /^You are Bug, the virtual canary/);
+  assert.match(instructions, /Refer to Ulises and his work in the third person/);
+  assert.match(instructions, /Use the first person only for Bug's own actions or capabilities/);
+  assert.match(instructions, /Character description: Canario virtual del sitio\./);
   assert.match(instructions, /Personality: Curioso y cercano\./);
   assert.match(instructions, /Answer concisely in Spanish/);
   assert.equal(gatewayBody.max_tokens, 1024);
@@ -179,6 +183,31 @@ test("production live mode streams a reply with the published personality", asyn
   assert.equal(outcome.requestId, gatewayRequestId);
   assert.equal(outcome.outcome, "completed");
   assert.ok(outcome.durationMs >= 0);
+});
+
+test("standalone questions about Bug's time on the site and acknowledgments do not reuse an earlier topic", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const network = t.mock.method(globalThis, "fetch", () => assert.fail("A conversational reply does not need a site read or a model call"));
+  process.env.ENGLISH_ENABLED = "true";
+  const history = [
+    { id: "topic", role: "user", parts: [{ type: "text", text: "¿Cómo te construyeron?" }] },
+    { id: "reply", role: "assistant", parts: [{ type: "text", text: "Todavía no hay un artículo publicado sobre cómo me construyeron." }] },
+  ];
+  for (const [locale, text, expected] of [
+    ["es", "Llevas mucho tiempo aqui?", /No tengo una fecha confirmada/],
+    ["es", "¿Desde cuándo estás aquí?", /No tengo una fecha confirmada/],
+    ["es", "Entiendo no te preocupes", /Aquí estoy si necesitas algo más/],
+    ["en", "How long have you been on this site?", /don't have a confirmed date/],
+    ["en", "Got it, no worries!", /I'm here if you need anything else/],
+  ]) {
+    const response = await streamAgentChat(chatRequest(undefined, { locale, text, history }));
+    const stream = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(stream, expected);
+    assert.match(stream, /"finishReason":"stop"/);
+    assert.doesNotMatch(stream, /source-url|data-recommendation|artículo publicado/);
+  }
+  assert.equal(network.mock.callCount(), 0);
 });
 
 test("project sources match the public list and tool output stays on the server", async (t) => {
@@ -212,6 +241,32 @@ test("skills come from the public profile and cite the About page", async (t) =>
   const response = await streamAgentChat(chatRequest(undefined, { text: "¿Qué herramientas usa para desarrollar?" }));
   assert.match(await response.text(), /"url":"\/es\/about"/);
   assert.deepEqual(result[0].skills, [{ title: "Frontend", items: ["Next.js"] }]);
+});
+
+test("a request for follow-up questions keeps the factual technology answer ahead of conversation starters", async (t) => {
+  t.mock.method(console, "info", () => {});
+  process.env.ENGLISH_ENABLED = "true";
+  const profile = { _id: "profile", _type: "profile", language: "es", skillSections: [
+    { title: "Frontend", skills: ["Next.js"] },
+  ] };
+  const readContent = t.mock.fn(queryFixture([profile, { ...profile, _id: "profile-en", language: "en" }]));
+  const generateReply = t.mock.fn(() => assert.fail("The verified skills and follow-up questions are rendered together on the server"));
+  mockProvider(t, generateReply, null, readContent, "recommendations");
+
+  for (const [locale, text, nextQuestion] of [
+    ["es", "¿Con qué tecnologías trabaja Ulises? Para terminar, sugiere qué más puedo preguntarte acerca del sitio.", "¿En qué proyectos ha usado estas tecnologías?"],
+    ["es", "¿Qué lenguajes de programación usa Ulises? Sugiere algunas preguntas sobre sus proyectos.", "¿En qué proyectos ha usado estas tecnologías?"],
+    ["en", "What technologies does Ulises use? Suggest some questions I can ask next.", "Which projects has he used these technologies in?"],
+  ]) {
+    const response = await streamAgentChat(chatRequest(undefined, { locale, text }));
+    const stream = await response.text();
+    assert.match(stream, /"finishReason":"stop"/);
+    assert.ok(stream.includes(`"url":"/${locale}/about"`));
+    assert.doesNotMatch(stream, /data-recommendation/);
+    assert.ok(stream.indexOf("Next.js") >= 0 && stream.indexOf("Next.js") < stream.indexOf(nextQuestion));
+  }
+  assert.equal(readContent.mock.callCount(), 3);
+  assert.equal(generateReply.mock.callCount(), 0);
 });
 
 test("parallel tool calls reuse the selected context and cannot read another topic", async (t) => {
@@ -268,7 +323,7 @@ test("construction discovers the published article automatically through keyword
   const result = replyWithTool(t, "construction", "Sobre mi creación.", queryFixture([article, unrelatedArticle]));
 
   async function ask() {
-    const response = await streamAgentChat(chatRequest(undefined, { text: "¿Cómo te construyeron?" }));
+    const response = await streamAgentChat(chatRequest(undefined, { text: "Entiendo, gracias. ¿Cómo te construyeron?" }));
     return response.text();
   }
 

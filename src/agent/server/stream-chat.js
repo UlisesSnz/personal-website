@@ -1,12 +1,12 @@
 import "server-only";
 
-import { APICallError, consumeStream, convertToModelMessages, createUIMessageStreamResponse, isStepCount, streamText, toUIMessageStream } from "ai";
+import { APICallError, consumeStream, convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, isStepCount, streamText, toUIMessageStream } from "ai";
 import { CHAT_RATE_LIMITED, MAX_CHAT_HISTORY_MESSAGES, MAX_CHAT_MESSAGE_LENGTH } from "@/agent/chat-messages";
 import { isSupportedLocale } from "@/i18n/config";
 import { isLocaleEnabled } from "@/i18n/runtime";
 import { getAgentChatInstructions } from "./instructions";
 import { getAgentChatMode, getAgentChatModel } from "./model";
-import { createSiteContext } from "./site-context";
+import { createSiteContext, getConversationalReply } from "./site-context";
 
 const MAX_REQUEST_BYTES = 300 * 1024;
 
@@ -69,6 +69,22 @@ export async function streamAgentChat(request) {
     role,
     parts: [{ type: "text", text: part.text }],
   }));
+  const conversationalReply = mode === "live" && getConversationalReply(locale, textMessages.at(-1).parts[0].text);
+  if (conversationalReply) {
+    const stream = createUIMessageStream({
+      execute({ writer }) {
+        const id = "conversation-reply";
+        writer.write({ type: "start" });
+        writer.write({ type: "text-start", id });
+        writer.write({ type: "text-delta", id, delta: conversationalReply });
+        writer.write({ type: "text-end", id });
+        writer.write({ type: "finish", finishReason: "stop" });
+      },
+    });
+    logOutcome("info", "completed", { finishReason: "stop" });
+    return createUIMessageStreamResponse({ headers, stream });
+  }
+
   const source = process.env.NODE_ENV === "development" ? "bug-local" : "bug-production";
   const site = mode === "live" ? createSiteContext(locale, textMessages) : null;
   const result = streamText({
