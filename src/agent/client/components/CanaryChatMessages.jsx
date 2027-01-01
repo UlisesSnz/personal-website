@@ -1,23 +1,29 @@
 import { CloseIcon, EditIcon, RefreshIcon } from "@sanity/icons";
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { getChatMessageText } from "@/agent/chat-messages";
+import { defaultRehypePlugins, Streamdown } from "streamdown";
+import { getChatMessageRecommendations, getChatMessageSources, getChatMessageText } from "@/agent/chat-messages";
 import CanaryPromptInput from "./CanaryPromptInput";
 import styles from "./CanaryChat.module.css";
+
+const markdownElements = ["p", "strong", "em", "ul", "ol", "li", "code", "br"];
+const markdownPlugins = [defaultRehypePlugins.sanitize];
+const markdownComponents = { strong: "strong", em: "em" };
 
 function focusEditInput(input) {
   input?.focus();
 }
 
-export default function CanaryChatMessages({ messages, busy, hasError, failedMessageId, rateLimited, onRetry, onReplace }) {
+export default function CanaryChatMessages({ messages, busy, hasError, failedMessageId, rateLimited, filtered, onRetry, onReplace }) {
   const t = useTranslations("CanaryAssistant");
   const [edit, setEdit] = useState(null);
   const restoreEditFocus = useRef(false);
 
   if (!messages.length && !busy && !hasError) return null;
 
-  const errorMessage = hasError ? t(rateLimited ? "chatRateLimited" : "chatNoReply") : null;
-  const errorStyle = rateLimited ? "mt-1 text-right text-xs font-medium text-red-700 dark:text-red-300" : "sr-only";
+  const errorMessage = hasError ? t(rateLimited ? "chatRateLimited" : filtered ? "chatFiltered" : "chatNoReply") : null;
+  const errorStyle = rateLimited || filtered ? "mt-1 text-right text-xs font-medium text-red-700 dark:text-red-300" : "sr-only";
 
   function focusEditButton(button) {
     if (button && restoreEditFocus.current) {
@@ -33,6 +39,9 @@ export default function CanaryChatMessages({ messages, busy, hasError, failedMes
           {messages.map((message) => {
             const text = getChatMessageText(message);
             if (!text) return null;
+            const sources = getChatMessageSources(message);
+            const recommendations = getChatMessageRecommendations(message);
+            const streaming = busy && message === messages.at(-1);
 
             const failed = message.id === failedMessageId;
             const editing = failed && edit?.messageId === message.id;
@@ -70,7 +79,49 @@ export default function CanaryChatMessages({ messages, busy, hasError, failedMes
                     <span className={message.role === "user" ? "sr-only" : "mb-1 block text-xs font-semibold"}>
                       {t(message.role === "user" ? "you" : "bug")}
                     </span>
-                    <p className="whitespace-pre-wrap text-sm leading-6">{text}</p>
+                    {message.role === "user" ? (
+                      <p className="whitespace-pre-wrap text-sm leading-6">{text}</p>
+                    ) : (
+                      <Streamdown
+                        allowedElements={markdownElements}
+                        className="space-y-2 text-sm leading-6"
+                        components={markdownComponents}
+                        controls={false}
+                        isAnimating={streaming}
+                        mode={streaming ? "streaming" : "static"}
+                        rehypePlugins={markdownPlugins}
+                        skipHtml
+                        unwrapDisallowed
+                      >
+                        {text}
+                      </Streamdown>
+                    )}
+                    {sources.length > 0 && (
+                      <div className={styles.sources}>
+                        <h3 className="text-xs font-semibold">{t("chatSources")}</h3>
+                        <ul aria-label={t("chatSources")}>
+                          {sources.map(({ title, url }) => (
+                            <li key={url}>
+                              <Link className="text-xs underline underline-offset-2" href={url} prefetch={false}>{title}</Link>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {recommendations.length > 0 && (
+                      <div className={styles.sources}>
+                        <h3 className="text-xs font-semibold">{t("chatRecommendations")}</h3>
+                        <ul aria-label={t("chatRecommendations")} className="space-y-2">
+                          {recommendations.map(({ data: { kind, title, url, reason } }) => (
+                            <li key={url} className="text-xs leading-relaxed">
+                              <Link className="font-medium underline underline-offset-2" href={url} prefetch={false}>{title}</Link>
+                              <span className="ml-2">{t(kind === "article" ? "chatRecommendedPost" : "chatRecommendedProject")}</span>
+                              <p>{reason}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                   </div>
                 )}
                 {failed && (

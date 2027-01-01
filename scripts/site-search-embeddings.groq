@@ -1,0 +1,22 @@
+{
+  !(_id in path("drafts.**")) && !(_id in path("versions.**")) => {
+    _type == "article" && readyToPublish == true && defined(slug.current) => {
+      name,
+      shortDescription,
+      "body": pt::text(description)
+    },
+    _type == "project" && coalesce(indexPage, readyToPublish, false) &&
+      !coalesce(hideFromProjects, showInProjects == false) && defined(slug.current) => {
+      name,
+      shortDescription,
+      "body": pt::text(description)
+    },
+    _type == "profile" => {
+      fullName,
+      "biography": pt::text(fullBiography),
+      skillSections[]{title, skills}
+    },
+    _type == "job" => {name, jobTitle, description},
+    _type == "education" => {name, studyCenter, description}
+  }
+}

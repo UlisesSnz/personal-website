@@ -21,6 +21,7 @@ export function createCloudflareChatModel({ accountId, gatewayId, apiKey }) {
     transformRequestBody: (body) => ({
       ...body,
       chat_template_kwargs: { enable_thinking: false },
+      parallel_tool_calls: false,
     }),
     headers: {
       "cf-aig-gateway-id": gatewayId,

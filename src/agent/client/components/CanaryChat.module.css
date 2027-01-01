@@ -102,6 +102,12 @@
   background: color-mix(in srgb, theme('colors.primary') 22%, var(--canary-surface));
 }
 
+.sources {
+  margin-top: 0.375rem;
+  padding-top: 0.375rem;
+  border-top: 1px solid var(--canary-border);
+}
+
 :global(.dark) .messageRow[data-role="user"] .message {
   background: color-mix(in srgb, theme('colors.primaryDark') 20%, var(--canary-surface));
 }

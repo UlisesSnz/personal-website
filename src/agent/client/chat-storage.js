@@ -1,4 +1,4 @@
-import { getChatMessageText } from "../chat-messages.js";
+import { getChatMessageRecommendations, getChatMessageSources, getChatMessageText } from "../chat-messages.js";
 
 export const storageKey = "bug-chat:v1";
 export const initialChatId = "initial";
@@ -13,7 +13,15 @@ export function readStoredChat() {
       typeof message?.id === "string"
       && (message.role === "user" || message.role === "assistant")
       && typeof message.text === "string"
-    )).map(({ id, role, text }) => ({ id, role, parts: [{ type: "text", text }] }));
+    )).map(({ id, role, text, sources, recommendations }) => ({
+      id,
+      role,
+      parts: [
+        { type: "text", text },
+        ...getChatMessageSources({ role, parts: sources }),
+        ...getChatMessageRecommendations({ role, parts: recommendations }),
+      ],
+    }));
 
     return { id: chat.id, messages, snapshot };
   } catch {
@@ -28,11 +36,17 @@ export async function storeChat(id, messages, expectedId = id) {
       // Check the active chat and write in the same lock so resets win over old replies.
       if (current && current.id !== expectedId) return false;
 
-      const transcript = messages.map((message) => ({
-        id: message.id,
-        role: message.role,
-        text: getChatMessageText(message),
-      })).filter(({ text }) => text.trim());
+      const transcript = messages.map((message) => {
+        const sources = getChatMessageSources(message);
+        const recommendations = getChatMessageRecommendations(message);
+        return {
+          id: message.id,
+          role: message.role,
+          text: getChatMessageText(message),
+          ...(sources.length > 0 && { sources }),
+          ...(recommendations.length > 0 && { recommendations }),
+        };
+      }).filter(({ text }) => text.trim());
 
       window.localStorage.setItem(storageKey, JSON.stringify({ id, messages: transcript }));
     } catch {

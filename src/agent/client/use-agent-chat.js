@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Chat, useChat } from "@ai-sdk/react";
 import { APICallError, DefaultChatTransport, generateId } from "ai";
-import { CHAT_RATE_LIMITED, getChatMessageText, MAX_CHAT_HISTORY_MESSAGES, MAX_CHAT_MESSAGE_LENGTH } from "@/agent/chat-messages";
+import { CHAT_RATE_LIMITED, getChatMessageText, getChatReplyIssue, MAX_CHAT_HISTORY_MESSAGES, MAX_CHAT_MESSAGE_LENGTH } from "@/agent/chat-messages";
 import { initialChatId, readStoredChat, storageKey, storeChat, waitForChatReply, withChatReply } from "./chat-storage";
 
 const emptyChat = { id: initialChatId, messages: [] };
@@ -25,7 +25,7 @@ const transport = new DefaultChatTransport({
 });
 
 function createSession({ id, messages }) {
-  const result = { incomplete: false };
+  const result = { issue: null };
   const chat = new Chat({
     id,
     messages,
@@ -33,8 +33,7 @@ function createSession({ id, messages }) {
     onFinish({ message, finishReason, isAbort, isError }) {
       if (isAbort || isError) return;
 
-      const incomplete = !finishReason || finishReason === "interrupted" || finishReason === "length";
-      result.incomplete = incomplete || !getChatMessageText(message).trim();
+      result.issue = getChatReplyIssue(message, finishReason);
     },
   });
   return { chat, result };
@@ -42,7 +41,7 @@ function createSession({ id, messages }) {
 
 export default function useAgentChat({ locale, mode }) {
   const [draft, setDraft] = useState("");
-  const [submissionError, setSubmissionError] = useState(false);
+  const [submissionIssue, setSubmissionIssue] = useState(null);
   const [initialized, setInitialized] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [remoteBusy, setRemoteBusy] = useState(false);
@@ -62,7 +61,7 @@ export default function useAgentChat({ locale, mode }) {
     sharedSnapshot.current = stored.snapshot ?? null;
     currentSession.current = next;
     setSession(next);
-    setSubmissionError(false);
+    setSubmissionIssue(null);
     setSubmitting(false);
     setRemoteBusy(false);
     void previous.stop();
@@ -78,7 +77,7 @@ export default function useAgentChat({ locale, mode }) {
     } else {
       current.messages = stored.messages;
       current.clearError();
-      setSubmissionError(false);
+      setSubmissionIssue(null);
       sharedSnapshot.current = stored.snapshot ?? null;
     }
 
@@ -129,7 +128,7 @@ export default function useAgentChat({ locale, mode }) {
   const busy = remoteBusy || status === "submitted" || status === "streaming";
   const enabled = mode === "simulation" || mode === "live";
   const canSend = initialized && enabled && !busy && !submitting && text.length > 0 && text.length <= MAX_CHAT_MESSAGE_LENGTH;
-  const hasError = enabled && !busy && (Boolean(error) || submissionError || messages.at(-1)?.role === "user");
+  const hasError = enabled && !busy && (Boolean(error) || Boolean(submissionIssue) || messages.at(-1)?.role === "user");
   const failedMessageId = hasError ? messages.findLast(({ role }) => role === "user")?.id : undefined;
   const rateLimited = APICallError.isInstance(error) ? error.statusCode === 429 : error?.message === CHAT_RATE_LIMITED;
 
@@ -159,25 +158,27 @@ export default function useAgentChat({ locale, mode }) {
       if (retryId && retryTarget?.id !== retryId) return false;
 
       active.running = true;
-      result.incomplete = false;
-      setSubmissionError(false);
+      result.issue = null;
+      setSubmissionIssue(null);
       try {
         await request(target, { body: { locale } });
       } catch {
-        result.incomplete = true;
+        result.issue = "incomplete";
       }
 
       if (submission.current === active) {
-        setSubmissionError(result.incomplete);
+        setSubmissionIssue(result.issue);
         const history = target.messages;
-        const pending = (target.error || result.incomplete) && history.at(-1)?.role === "assistant";
-        // Keep the user's turn so an incomplete reply can be retried after a reload.
-        await storeChat(target.id, pending ? history.slice(0, -1) : history);
+        // Keep the user's turn and discard the unfinished assistant message before another request can save it.
+        if ((target.error || result.issue) && history.at(-1)?.role === "assistant") {
+          target.messages = history.slice(0, -1);
+        }
+        await storeChat(target.id, target.messages);
         if (submission.current === active) sharedSnapshot.current = readStoredChat()?.snapshot ?? null;
       }
       return true;
     }).catch(() => {
-      if (submission.current === active) setSubmissionError(true);
+      if (submission.current === active) setSubmissionIssue("incomplete");
       return false;
     }).finally(() => {
       if (submission.current === active) {
@@ -234,6 +235,7 @@ export default function useAgentChat({ locale, mode }) {
     hasError,
     failedMessageId,
     rateLimited,
+    filtered: submissionIssue === "filtered",
     sendDraft,
     resetChat,
     retryFailedMessage,

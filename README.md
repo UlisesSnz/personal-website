@@ -13,3 +13,18 @@ Para habilitarla en un entorno:
 Con `ENGLISH_ENABLED=false`, `/en` solo se abre con Draft Mode válido. El build omite la generación estática inglesa en ese caso; al cambiar la bandera se necesita un nuevo build. La vista pública usa contenido publicado y mantiene sus rutas estáticas y caché. Los borradores nuevos necesitan un slug para abrir su detalle; mientras falta, Presentation envía al listado y muestra un aviso.
 
 Antes de dar por terminada la puesta en marcha, probar con dos sesiones separadas (editora y anónima): cambios guardados y clic para editar, proyectos y artículos nuevos, traducciones presentes y ausentes, salida y retorno al contenido publicado, `/en` bloqueado en público, ausencia de borradores en sitemap/HTML público, y cabeceras `noindex` y `private, no-store` en preview.
+
+## Alcance del índice de búsqueda de Bug
+
+Sanity actualiza los embeddings automáticamente al publicar o editar. La proyección versionada en [`scripts/site-search-embeddings.groq`](scripts/site-search-embeddings.groq) define qué campos entran en el índice.
+
+Usa la CLI de Sanity con acceso al proyecto solo cuando cambie el alcance de la proyección. Confirma el dataset del entorno, compara la proyección activa con el archivo y, si difieren, aplica el archivo completo. Por ejemplo, en PowerShell, para el dataset `production` del sitio:
+
+```powershell
+npx sanity datasets embeddings status production
+$siteSearchProjection = Get-Content -Raw scripts/site-search-embeddings.groq
+npx sanity datasets embeddings enable production --projection $siteSearchProjection
+npx sanity datasets embeddings status production
+```
+
+Comprueba que el estado llegue a `ready` y verifica búsquedas de artículos, proyectos y Sobre mí. Durante el procesamiento, el chat puede recurrir a los resultados por palabras clave.

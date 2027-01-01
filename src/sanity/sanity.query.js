@@ -3,20 +3,8 @@ import 'server-only';
 import { groq } from 'next-sanity';
 import { draftMode } from 'next/headers';
 import { sanityFetch } from './lib/live';
+import { articleReadyToPublish, contentReadyToPublish, hideFromProjects, localizedFilter } from './public-content-filters';
 import { getSeoDocumentId } from './seoPages';
-
-const localizedFilter = groq`(
-  language == $locale ||
-  ($locale == "es" && !defined(language))
-)`;
-
-const articleReadyToPublish = groq`coalesce(readyToPublish, false)`;
-const hideFromProjects = groq`coalesce(hideFromProjects, showInProjects == false)`;
-const contentReadyToPublish = groq`select(
-  _type == "project" => coalesce(indexPage, readyToPublish, false),
-  _type == "article" => ${articleReadyToPublish},
-  true
-)`;
 
 const categoryFields = groq`
   _id,

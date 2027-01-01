@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { Chat } from "@ai-sdk/react";
 import { APICallError, DefaultChatTransport } from "ai";
-import { CHAT_RATE_LIMITED } from "../chat-messages.js";
+import { evaluate, parse } from "groq-js";
+import { CHAT_RATE_LIMITED, getChatReplyIssue } from "../chat-messages.js";
+import { readStoredChat, storageKey, storeChat } from "../client/chat-storage.js";
 
 const src = new URL("../../", import.meta.url);
 const hooks = registerHooks({
@@ -30,6 +33,7 @@ const environment = {
   CLOUDFLARE_AI_GATEWAY_TOKEN: "test-token",
   NEXT_PUBLIC_SANITY_PROJECT_ID: "fixture",
   NEXT_PUBLIC_SANITY_DATASET: "test",
+  ENGLISH_ENABLED: "false",
 };
 let previousEnvironment;
 
@@ -45,27 +49,43 @@ afterEach(() => {
   }
 });
 
-function chatRequest(signal) {
+function chatRequest(signal, { locale = "es", text = "Hola", history = [] } = {}) {
   return new Request(chatUrl, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      locale: "es",
-      messages: [{ id: "test", role: "user", parts: [{ type: "text", text: "Hola" }] }],
+      locale,
+      messages: [...history, { id: "test", role: "user", parts: [{ type: "text", text }] }],
     }),
     signal,
   });
 }
 
-function mockProvider(t, respond, personality = null) {
+function mockProvider(t, respond, personality = null, readContent, route = "other") {
   return t.mock.method(globalThis, "fetch", async (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
     if (url.hostname === "fixture.api.sanity.io") {
       assert.equal(url.searchParams.get("perspective"), "published");
+      const query = url.searchParams.get("query");
+      if (readContent && !query.includes("bugPersonality")) return readContent(request, query);
       return Response.json({ result: personality });
     }
     assert.equal(url.hostname, "api.cloudflare.com");
+    const { tool_choice: toolChoice, parallel_tool_calls: parallelToolCalls, tools, messages } = await request.clone().json();
+    if (toolChoice === "required") {
+      assert.equal(tools.length, 1);
+      assert.equal(tools[0].function.name, "get_site_context");
+      assert.equal(parallelToolCalls, false);
+      const args = typeof route === "function" ? route(messages) : route;
+      const calls = (Array.isArray(args) ? args : [args]).map((arg, index) => ({
+        index,
+        id: index === 0 ? "site-context-test" : `site-context-test-${index}`,
+        type: "function",
+        function: { name: "get_site_context", arguments: JSON.stringify(typeof arg === "string" ? { topic: arg } : arg) },
+      }));
+      return modelReply(modelChunk({ tool_calls: calls }, "tool_calls"));
+    }
     return respond(request);
   });
 }
@@ -73,6 +93,38 @@ function mockProvider(t, respond, personality = null) {
 function modelChunk(delta, finishReason = null) {
   const choices = [{ index: 0, delta, finish_reason: finishReason }];
   return `data: ${JSON.stringify({ id: "model-fixture", choices })}\n\n`;
+}
+
+function modelReply(chunks) {
+  return new Response(chunks + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+}
+
+function replyWithTool(t, topic, reply, readContent) {
+  t.mock.method(console, "info", () => {});
+  const results = [];
+  mockProvider(t, async (request) => {
+    const { messages } = await request.json();
+    const result = messages.find(({ role }) => role === "tool");
+    assert.equal(result.tool_call_id, "site-context-test");
+    results.push(JSON.parse(result.content));
+    return modelReply(modelChunk({ content: reply }, "stop"));
+  }, null, readContent, topic);
+  return results;
+}
+
+function queryFixture(documents) {
+  return async (request, query) => {
+    if (query.includes("text::semanticSimilarity")) {
+      return Response.json({ error: { type: "embeddingNotEnabledError" } }, { status: 400 });
+    }
+    const url = new URL(request.url);
+    const params = Object.fromEntries(Array.from(url.searchParams)
+      .filter(([key]) => key.startsWith("$"))
+      .map(([key, value]) => [key.slice(1), JSON.parse(value)]));
+    const dataset = documents.filter(({ _id }) => !_id.startsWith("drafts."));
+    const result = await evaluate(parse(query), { dataset, params, perspective: "published" });
+    return Response.json({ result: await result.get() });
+  };
 }
 
 function pendingModelReply(request, onAbort) {
@@ -101,13 +153,9 @@ test("chat is disabled outside Vercel Production, without live mode or without c
 test("production live mode streams a reply with the published personality", async (t) => {
   const outcomeLog = t.mock.method(console, "info", () => {});
   let gatewayRequestId;
+  let gatewayBody;
   mockProvider(t, async (request) => {
-    const body = await request.json();
-    const instructions = body.messages.find((message) => message.role === "system")?.content;
-    assert.match(instructions, /Personality: Curioso y cercano\./);
-    assert.match(instructions, /Answer in Spanish/);
-    assert.equal(body.max_tokens, 1024);
-    assert.deepEqual(body.chat_template_kwargs, { enable_thinking: false });
+    gatewayBody = await request.json();
     const metadata = JSON.parse(request.headers.get("cf-aig-metadata"));
     assert.equal(metadata.source, "bug-production");
     gatewayRequestId = metadata.requestId;
@@ -120,11 +168,347 @@ test("production live mode streams a reply with the published personality", asyn
   const response = await streamAgentChat(chatRequest());
   assert.equal(response.status, 200);
   assert.match(await response.text(), /"delta":"Hola"/);
+  const instructions = gatewayBody.messages.find((message) => message.role === "system")?.content;
+  assert.match(instructions, /Personality: Curioso y cercano\./);
+  assert.match(instructions, /Answer concisely in Spanish/);
+  assert.equal(gatewayBody.max_tokens, 1024);
+  assert.equal(gatewayBody.parallel_tool_calls, false);
+  assert.deepEqual(gatewayBody.chat_template_kwargs, { enable_thinking: false });
   const outcome = JSON.parse(outcomeLog.mock.calls[0].arguments[0].slice("[Bug chat] ".length));
   assert.equal(outcome.requestId, response.headers.get("x-bug-request-id"));
   assert.equal(outcome.requestId, gatewayRequestId);
   assert.equal(outcome.outcome, "completed");
   assert.ok(outcome.durationMs >= 0);
+});
+
+test("project sources match the public list and tool output stays on the server", async (t) => {
+  const result = replyWithTool(t, "projects", "Ulises hizo el Portafolio.", queryFixture([
+    { _id: "portfolio", _type: "project", name: "Portafolio", slug: { current: "portafolio" }, readyToPublish: true },
+    { _id: "hidden", _type: "project", name: "Oculto", slug: { current: "oculto" }, indexPage: true, hideFromProjects: true },
+    { _id: "legacy-hidden", _type: "project", name: "Oculto anterior", slug: { current: "anterior" }, readyToPublish: true, showInProjects: false },
+    { _id: "unlisted", _type: "project", name: "Fuera del listado", slug: { current: "fuera" }, indexPage: false, readyToPublish: true },
+    { _id: "drafts.future", _type: "project", name: "Borrador", slug: { current: "borrador" }, indexPage: true },
+    { _id: "english", _type: "project", name: "English", slug: { current: "english" }, language: "en", indexPage: true },
+  ]));
+
+  const request = chatRequest(undefined, { text: "¿Qué proyectos ha hecho Ulises?" });
+  request.headers.set("cookie", "__prerender_bypass=preview-test");
+  const response = await streamAgentChat(request);
+  const stream = await response.text();
+
+  assert.deepEqual(result[0].projects.map(({ title }) => title), ["Portafolio"]);
+  assert.match(stream, /"type":"source-url","sourceId":"\/es\/projects\/portafolio"/);
+  assert.match(stream, /"delta":"Ulises hizo el Portafolio\."/);
+  assert.doesNotMatch(stream, /"type":"tool-|site-context-test/);
+});
+
+test("skills come from the public profile and cite the About page", async (t) => {
+  const result = replyWithTool(t, "technologies", "Trabaja con Next.js.", queryFixture([
+    { _id: "profile", _type: "profile", language: "es", skillSections: [
+      { title: "Frontend", skills: ["Next.js"] },
+      { title: "Vacía", skills: [" "] },
+    ] },
+  ]));
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿Qué herramientas usa para desarrollar?" }));
+  assert.match(await response.text(), /"url":"\/es\/about"/);
+  assert.deepEqual(result[0].skills, [{ title: "Frontend", items: ["Next.js"] }]);
+});
+
+test("parallel tool calls reuse the selected context and cannot read another topic", async (t) => {
+  const readContent = t.mock.fn(queryFixture([
+    { _id: "portfolio", _type: "project", name: "Portafolio", slug: { current: "portafolio" }, readyToPublish: true },
+  ]));
+  let contexts;
+  mockProvider(t, async (request) => {
+    const { messages } = await request.json();
+    contexts = Object.fromEntries(messages.filter(({ role }) => role === "tool")
+      .map(({ tool_call_id, content }) => [tool_call_id, JSON.parse(content)]));
+    return modelReply(modelChunk({ content: "Ulises hizo el Portafolio." }, "stop"));
+  }, null, readContent, ["projects", "technologies", "projects"]);
+
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿Qué proyectos ha hecho Ulises?" }));
+  const stream = await response.text();
+
+  assert.equal(readContent.mock.callCount(), 1);
+  assert.deepEqual(contexts["site-context-test-1"], { topic: "technologies", status: "context_already_selected" });
+  assert.deepEqual(contexts["site-context-test-2"], contexts["site-context-test"]);
+  assert.equal([...stream.matchAll(/"type":"source-url"/g)].length, 1);
+  assert.match(stream, /"url":"\/es\/projects\/portafolio"/);
+  assert.doesNotMatch(stream, /context_already_selected/);
+});
+
+test("contact cites the site's contact form and email page without another Sanity read", async (t) => {
+  const result = replyWithTool(t, "contact", "El correo y el formulario están en Contacto.", () => {
+    assert.fail("Contact does not read Sanity content");
+  });
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿Dónde puedo escribirle a Ulises?" }));
+  const stream = await response.text();
+  assert.match(stream, /"url":"\/es\/contact"/);
+  assert.match(stream, /correo público y un formulario/);
+  assert.match(stream, /"finishReason":"stop"/);
+  assert.equal(result.length, 0);
+});
+
+test("construction discovers the published article automatically through keyword search when embeddings are disabled", async (t) => {
+  const article = {
+    _id: "bug-post",
+    _type: "article",
+    name: "Una idea para mi portafolio",
+    slug: { current: "una-idea-para-mi-portafolio" },
+    readyToPublish: false,
+    description: [{ _type: "block", children: [{ _type: "span", text: "Construí a Bug, la mascota virtual, con sprites." }] }],
+  };
+  const unrelatedArticle = {
+    _id: "react-bug",
+    _type: "article",
+    name: "Cómo corregí un bug en React",
+    slug: { current: "bug-en-react" },
+    readyToPublish: true,
+  };
+  const result = replyWithTool(t, "construction", "Sobre mi creación.", queryFixture([article, unrelatedArticle]));
+
+  async function ask() {
+    const response = await streamAgentChat(chatRequest(undefined, { text: "¿Cómo te construyeron?" }));
+    return response.text();
+  }
+
+  const pending = await ask();
+  assert.match(pending, /Todavía no hay un artículo publicado/);
+  assert.doesNotMatch(pending, /source-url/);
+  article.readyToPublish = true;
+  assert.match(await ask(), /"url":"\/es\/blog\/una-idea-para-mi-portafolio"/);
+  assert.equal(result.at(-1).article.body, "Construí a Bug, la mascota virtual, con sprites.");
+  article.slug.current = "la-creacion-de-bug";
+  assert.match(await ask(), /"url":"\/es\/blog\/la-creacion-de-bug"/);
+  article._id = "drafts.bug-post";
+  const withdrawn = await ask();
+  assert.match(withdrawn, /Todavía no hay un artículo publicado/);
+  assert.doesNotMatch(withdrawn, /source-url/);
+});
+
+test("construction checks the content of ranked semantic results before citing one", async (t) => {
+  const result = replyWithTool(t, "construction", "Hice un canario con sprites.", (request, query) => {
+    assert.match(query, /text::semanticSimilarity\(\$intent\)/);
+    assert.match(query, /_type == "article"/);
+    assert.match(query, /coalesce\(readyToPublish, false\)/);
+    assert.equal(JSON.parse(new URL(request.url).searchParams.get("$locale")), "es");
+    assert.deepEqual(JSON.parse(new URL(request.url).searchParams.get("$types")), ["article"]);
+    return Response.json({ result: [
+      { name: "Cómo arreglar un bug", slug: "arreglar-un-bug", body: "Implementa las correcciones según la documentación." },
+      { name: "Un pájaro para mi web", slug: "un-pajaro-para-mi-web", body: "Hice un canario animado para mi sitio personal con sprites." },
+    ] });
+  });
+
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿Cómo se creó esta mascota?" }));
+  const stream = await response.text();
+  assert.match(stream, /"url":"\/es\/blog\/un-pajaro-para-mi-web"/);
+  assert.doesNotMatch(stream, /arreglar-un-bug/);
+  assert.equal(result[0].article.title, "Un pájaro para mi web");
+});
+
+const nextPost = {
+  _id: "next-blog",
+  _type: "article",
+  name: "Una guía de Next.js",
+  slug: { current: "guia-next" },
+  shortDescription: "Explica cómo organizar las rutas de una app de Next.js.",
+  readyToPublish: true,
+};
+const nextProject = {
+  _id: "next-project",
+  _type: "project",
+  name: "Portafolio con Next.js",
+  slug: { current: "portafolio-next" },
+  shortDescription: "Un portafolio construido con Next.js y Sanity.",
+  indexPage: true,
+};
+
+test("site search projection indexes the public types and omits hidden, draft and unrelated content", async () => {
+  const projection = parse(readFileSync(new URL("../../../scripts/site-search-embeddings.groq", import.meta.url), "utf8"));
+  const project = async (document) => (await evaluate(projection, { root: document })).get();
+
+  assert.equal((await project(nextPost)).name, nextPost.name);
+  assert.equal((await project(nextProject)).name, nextProject.name);
+  assert.equal((await project({ _type: "profile", _id: "profile", fullName: "Ulises", resumeURL: "unused" })).fullName, "Ulises");
+  assert.equal((await project({ _type: "job", _id: "job", jobTitle: "Developer" })).jobTitle, "Developer");
+  assert.equal((await project({ _type: "education", _id: "school", studyCenter: "Universidad" })).studyCenter, "Universidad");
+  for (const document of [
+    { ...nextPost, _id: "drafts.next-blog" },
+    { ...nextPost, _id: "versions.release.next-blog" },
+    { ...nextPost, readyToPublish: false },
+    { ...nextProject, indexPage: false },
+    { ...nextProject, hideFromProjects: true },
+    { ...nextProject, indexPage: undefined, readyToPublish: true, showInProjects: false },
+    { _type: "comment", _id: "comment", description: "Comment" },
+  ]) assert.deepEqual(await project(document), {});
+});
+
+test("recommendations follow the requested type and use the current URL and excerpt", async (t) => {
+  const project = { ...nextProject, slug: { ...nextProject.slug } };
+  const hidden = { ...nextProject, _id: "hidden-project", slug: { current: "hidden" }, hideFromProjects: true };
+  const english = { ...nextPost, _id: "english-post", slug: { current: "in-english" }, language: "en" };
+  replyWithTool(t, (messages) => messages.at(-1).content.includes("¿Y proyectos?")
+    ? { topic: "projects" }
+    : { topic: "recommendations", query: "rutas en Next.js", contentType: "article" },
+  "Unused", queryFixture([nextPost, project, hidden, english]));
+
+  const text = "Recomiéndame posts sobre rutas en Next.js";
+  const first = await streamAgentChat(chatRequest(undefined, { text }));
+  const postStream = await first.text();
+  assert.match(postStream, /"type":"data-recommendation","id":"\/es\/blog\/guia-next"/);
+  assert.match(postStream, /Explica cómo organizar las rutas/);
+  assert.doesNotMatch(postStream, /portafolio-next|in-english|tool-input/);
+
+  const history = [{ id: "first", role: "user", parts: [{ type: "text", text }] }];
+  project.slug.current = "nuevo-portafolio";
+  project.shortDescription = "Cómo organicé las rutas con Next.js y Sanity.";
+  const second = await streamAgentChat(chatRequest(undefined, { text: "¿Y proyectos?", history }));
+  const projectStream = await second.text();
+  assert.match(projectStream, /"type":"data-recommendation","id":"\/es\/projects\/nuevo-portafolio"/);
+  assert.match(projectStream, /Cómo organicé las rutas/);
+  assert.doesNotMatch(projectStream, /hidden|guia-next|portafolio-next/);
+
+  project.hideFromProjects = true;
+  const removed = await streamAgentChat(chatRequest(undefined, { text: "¿Y proyectos?", history }));
+  const removedStream = await removed.text();
+  assert.match(removedStream, /No encontré una recomendación clara/);
+  assert.doesNotMatch(removedStream, /data-recommendation/);
+});
+
+test("recommendation links and reasons come from the published document", async (t) => {
+  const invalid = { ...nextPost, _id: "invalid", slug: { current: "//example.net" } };
+  const results = replyWithTool(t, { topic: "recommendations", query: "Next.js", contentType: "article" },
+    "An unrelated model-written reason.", queryFixture([nextPost, invalid]));
+  const response = await streamAgentChat(chatRequest(undefined, { text: "Recomiéndame posts sobre Next.js" }));
+  const stream = await response.text();
+  assert.match(stream, /"id":"\/es\/blog\/guia-next"/);
+  assert.ok(stream.includes(nextPost.shortDescription));
+  assert.doesNotMatch(stream, /example\.net|model-written/);
+  assert.equal(results.length, 0);
+});
+
+test("semantic candidates with no evidence of the requested topic do not become recommendations", async (t) => {
+  const result = replyWithTool(t, { topic: "recommendations", query: "reparación submarinos Mojave", contentType: "article" }, "Unused",
+    (request) => {
+      const params = new URL(request.url).searchParams;
+      assert.equal(JSON.parse(params.get("$alias")), "");
+      return Response.json({ result: [{
+        _type: "article", slug: "guia-next", name: nextPost.name, shortDescription: nextPost.shortDescription,
+      }] });
+    });
+  const response = await streamAgentChat(chatRequest(undefined, { text: "Recomiéndame posts sobre reparación de submarinos en Mojave." }));
+  const stream = await response.text();
+  assert.match(stream, /No encontré una recomendación clara/);
+  assert.doesNotMatch(stream, /data-recommendation/);
+  assert.equal(result.length, 0);
+});
+
+test("a factual About answer reads the published education section and cites About only", async (t) => {
+  const results = replyWithTool(t, { topic: "about", section: "education" }, "Estudió en la universidad.", queryFixture([
+    { _id: "edu", _type: "education", name: "Informática", studyCenter: "Universidad", years: { startYear: 2016, endYear: 2020 } },
+    nextPost,
+  ]));
+
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿Dónde estudió Ulises?" }));
+  const stream = await response.text();
+  assert.match(stream, /"type":"source-url","sourceId":"\/es\/about"/);
+  assert.doesNotMatch(stream, /data-recommendation/);
+  assert.equal(results[0].about.education[0].studyCenter, "Universidad");
+  assert.deepEqual(results[0].about.education[0].years, { startYear: 2016, endYear: 2020 });
+});
+
+test("a topical About answer keeps its citation separate from one relevant example", async (t) => {
+  const results = replyWithTool(t, { topic: "about", section: "theme", query: "Next.js" }, "Utiliza Next.js.", queryFixture([
+    { _id: "profile", _type: "profile", fullName: "Ulises", skillSections: [{ title: "Frontend", skills: ["Next.js"] }] },
+    nextProject,
+    nextPost,
+  ]));
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿Qué experiencia tiene Ulises con Next.js?" }));
+  const stream = await response.text();
+  assert.match(stream, /"type":"source-url","sourceId":"\/es\/about"/);
+  assert.equal([...stream.matchAll(/"type":"data-recommendation"/g)].length, 1);
+  assert.match(stream, /Ulises incluye Next\.js entre sus habilidades/);
+  assert.equal(results.length, 0);
+});
+
+test("a failed content read is distinct from an unpublished article", async (t) => {
+  const result = replyWithTool(t, "construction", "No pude consultar el artículo.", () => Response.json({}, { status: 400 }));
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿Cómo te construyeron?" }));
+  const stream = await response.text();
+  assert.match(stream, /No pude consultar la fuente/);
+  assert.doesNotMatch(stream, /source-url|Todavía no hay/);
+  assert.equal(result.length, 0);
+});
+
+test("construction finds the post and its slug in the active language", async (t) => {
+  process.env.ENGLISH_ENABLED = "true";
+  const result = replyWithTool(t, "construction", "Bug uses sprites.", queryFixture([
+    { _id: "bug-post", _type: "article", language: "es", readyToPublish: true, name: "Cómo hice a Bug, la mascota", slug: { current: "bug-es" } },
+    { _id: "bug-post-en", _type: "article", language: "en", readyToPublish: true, name: "Making Bug", shortDescription: "I built Bug, the site mascot, with sprites.", slug: { current: "making-bug" } },
+  ]));
+
+  const response = await streamAgentChat(chatRequest(undefined, { locale: "en", text: "How were you built?" }));
+  assert.match(await response.text(), /"url":"\/en\/blog\/making-bug"/);
+  assert.equal(result[0].article.summary, "I built Bug, the site mascot, with sprites.");
+});
+
+test("canceling the chat aborts an in-flight Sanity read", { timeout: 5000 }, async (t) => {
+  const controller = new AbortController();
+  const readStarted = Promise.withResolvers();
+  const readAborted = Promise.withResolvers();
+  replyWithTool(t, "projects", "Projects.", (request) => new Promise((_, reject) => {
+    request.signal.addEventListener("abort", () => {
+      readAborted.resolve();
+      reject(request.signal.reason);
+    }, { once: true });
+    readStarted.resolve();
+  }));
+
+  const response = await streamAgentChat(chatRequest(controller.signal));
+  const stream = response.text();
+  try {
+    await readStarted.promise;
+    controller.abort();
+    await readAborted.promise;
+    assert.match(await stream, /"type":"abort"/);
+  } finally {
+    controller.abort();
+  }
+});
+
+test("the live route rejects an English request while the locale is disabled", async (t) => {
+  const fetchMock = t.mock.method(globalThis, "fetch", () => assert.fail("Unexpected network request"));
+  const response = await streamAgentChat(chatRequest(undefined, { locale: "en", text: "How were you built?" }));
+  assert.equal(response.status, 400);
+  assert.equal(fetchMock.mock.callCount(), 0);
+});
+
+test("chat history keeps sources and recommendation reasons and still accepts text-only snapshots", async (t) => {
+  const storage = new Map([[storageKey, JSON.stringify({
+    id: "stored",
+    messages: [{ id: "first", role: "assistant", text: "Hola" }],
+  })]]);
+  globalThis.window = { localStorage: {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  } };
+  t.after(() => { delete globalThis.window; });
+  const original = readStoredChat();
+  assert.deepEqual(original.messages[0].parts, [{ type: "text", text: "Hola" }]);
+  const source = { type: "source-url", sourceId: "/es/contact", url: "/es/contact", title: "Contacto" };
+  const offsite = { ...source, url: "//example.org/contact" };
+  const recommendation = {
+    type: "data-recommendation",
+    id: "/es/blog/guia-next",
+    data: { kind: "article", title: nextPost.name, url: "/es/blog/guia-next", reason: nextPost.shortDescription },
+  };
+  const wrongType = { ...recommendation, data: { ...recommendation.data, kind: "project" } };
+  await storeChat(original.id, [...original.messages, {
+    id: "second",
+    role: "assistant",
+    parts: [{ type: "text", text: "Escríbele desde Contacto." }, source, offsite, recommendation, wrongType],
+  }]);
+  assert.deepEqual(readStoredChat().messages.at(-1).parts, [{ type: "text", text: "Escríbele desde Contacto." }, source, recommendation]);
 });
 
 test("a partial reply retains the length finish reason without exposing reasoning", async (t) => {
@@ -142,6 +526,40 @@ test("a partial reply retains the length finish reason without exposing reasonin
   assert.match(stream, /"delta":"Respuesta parcial"/);
   assert.match(stream, /"type":"finish","finishReason":"length"/);
   assert.doesNotMatch(stream, /Private reasoning fixture/);
+});
+
+test("the chat treats only a nonempty reply finished with stop as complete", async () => {
+  const partialText = "Respuesta parcial";
+  for (const [finishReason, text, issue] of [
+    ["stop", "Respuesta completa", null],
+    ["stop", "", "incomplete"],
+    ["content-filter", partialText, "filtered"],
+    ["length", partialText, "incomplete"],
+    ["tool-calls", partialText, "incomplete"],
+    ["other", partialText, "incomplete"],
+    ["error", partialText, "incomplete"],
+  ]) {
+    let result;
+    const chunks = [
+      { type: "start" },
+      { type: "text-start", id: "a" },
+      { type: "text-delta", id: "a", delta: text },
+      { type: "text-end", id: "a" },
+      { type: "finish", finishReason },
+    ];
+    const chat = new Chat({
+      transport: new DefaultChatTransport({
+        api: chatUrl,
+        fetch: async () => modelReply(chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("")),
+      }),
+      onFinish(event) { result = event; },
+    });
+    await chat.sendMessage({ text: "Hola" });
+
+    assert.equal(result.isError, false);
+    assert.equal(result.finishReason, finishReason);
+    assert.equal(getChatReplyIssue(result.message, result.finishReason), issue);
+  }
 });
 
 test("Cloudflare rate limiting is reported to the client as a safe stream error", async (t) => {

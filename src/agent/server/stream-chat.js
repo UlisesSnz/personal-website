@@ -1,10 +1,12 @@
 import "server-only";
 
-import { APICallError, consumeStream, convertToModelMessages, createUIMessageStreamResponse, streamText, toUIMessageStream } from "ai";
+import { APICallError, consumeStream, convertToModelMessages, createUIMessageStreamResponse, isStepCount, streamText, toUIMessageStream } from "ai";
 import { CHAT_RATE_LIMITED, MAX_CHAT_HISTORY_MESSAGES, MAX_CHAT_MESSAGE_LENGTH } from "@/agent/chat-messages";
 import { isSupportedLocale } from "@/i18n/config";
+import { isLocaleEnabled } from "@/i18n/runtime";
 import { getAgentChatInstructions } from "./instructions";
 import { getAgentChatMode, getAgentChatModel } from "./model";
+import { createSiteContext } from "./site-context";
 
 const MAX_REQUEST_BYTES = 300 * 1024;
 
@@ -57,7 +59,7 @@ export async function streamAgentChat(request) {
 
   const body = await readChatBody(request).catch(() => null);
   const { locale, messages } = body ?? {};
-  if (!isSupportedLocale(locale) || !Array.isArray(messages)
+  if (!isSupportedLocale(locale) || (mode === "live" && !isLocaleEnabled(locale)) || !Array.isArray(messages)
     || messages.length > MAX_CHAT_HISTORY_MESSAGES || messages.at(-1)?.role !== "user"
     || !messages.every(isChatMessage)) {
     return Response.json({ error: "Invalid chat messages or locale." }, { status: 400, headers });
@@ -68,6 +70,7 @@ export async function streamAgentChat(request) {
     parts: [{ type: "text", text: part.text }],
   }));
   const source = process.env.NODE_ENV === "development" ? "bug-local" : "bug-production";
+  const site = mode === "live" ? createSiteContext(locale, textMessages) : null;
   const result = streamText({
     model: await getAgentChatModel({ mode, locale }),
     instructions: await getAgentChatInstructions({ locale, mode, signal: request.signal }),
@@ -76,15 +79,27 @@ export async function streamAgentChat(request) {
     maxOutputTokens: 1024,
     maxRetries: 0,
     timeout: 30_000,
-    headers: mode === "live" ? {
-      "cf-aig-metadata": JSON.stringify({ source, requestId }),
-    } : undefined,
+    ...(site && {
+      headers: { "cf-aig-metadata": JSON.stringify({ source, requestId }) },
+      tools: { get_site_context: site.tool },
+      toolChoice: "required",
+      stopWhen: [isStepCount(2), () => Boolean(site.reply)],
+      prepareStep: ({ stepNumber, initialInstructions }) => {
+        if (stepNumber === 0) return undefined;
+        return {
+          toolChoice: "none",
+          instructions: `${initialInstructions}\nThe tools have finished. Now answer the visitor using the available evidence and the response format above. The chat will display the verified links separately.`,
+        };
+      },
+    }),
     onEnd({ finishReason, response, text, totalUsage }) {
       if (mode !== "live") return;
 
-      const outcome = !text.trim() ? "empty_reply" : finishReason === "stop" ? "completed" : "incomplete_reply";
+      const reply = site.reply;
+      const finalReason = reply ? "stop" : finishReason;
+      const outcome = !(reply || text.trim()) ? "empty_reply" : finalReason === "stop" ? "completed" : "incomplete_reply";
       logOutcome(outcome === "completed" ? "info" : "warn", outcome, {
-        finishReason,
+        finishReason: finalReason,
         outputTokens: totalUsage.outputTokens,
         reasoningTokens: totalUsage.outputTokenDetails.reasoningTokens,
         gatewayRequestId: response.headers?.["cf-aig-request-id"],
@@ -105,16 +120,40 @@ export async function streamAgentChat(request) {
     },
   });
 
-  return createUIMessageStreamResponse({
-    headers,
-    stream: toUIMessageStream({
-      stream: result.stream,
-      sendReasoning: false,
-      onError(error) {
-        if (APICallError.isInstance(error) && error.statusCode === 429) return CHAT_RATE_LIMITED;
-        return "An error occurred.";
-      },
-    }),
-    consumeSseStream: consumeStream,
-  });
+  let routing = Boolean(site);
+  const stream = toUIMessageStream({
+    stream: result.stream,
+    sendReasoning: false,
+    onError(error) {
+      if (APICallError.isInstance(error) && error.statusCode === 429) return CHAT_RATE_LIMITED;
+      return "An error occurred.";
+    },
+  }).pipeThrough(new TransformStream({
+    transform(part, controller) {
+      if (part.type.startsWith("tool-") || (routing && part.type.startsWith("text-"))) return;
+      if (part.type === "finish-step") routing = false;
+      if (part.type === "finish") {
+        const reply = site?.reply;
+        if (reply) {
+          const id = "site-reply";
+          controller.enqueue({ type: "text-start", id });
+          controller.enqueue({ type: "text-delta", id, delta: reply });
+          controller.enqueue({ type: "text-end", id });
+          part = { ...part, finishReason: "stop" };
+        }
+        if (site && part.finishReason === "stop") {
+          const recommendedUrls = new Set(site.recommendations.map(({ url }) => url));
+          for (const { url, title } of site.sources.values()) {
+            if (!recommendedUrls.has(url)) controller.enqueue({ type: "source-url", sourceId: url, url, title });
+          }
+          for (const recommendation of site.recommendations) {
+            controller.enqueue({ type: "data-recommendation", id: recommendation.url, data: recommendation });
+          }
+        }
+      }
+      controller.enqueue(part);
+    },
+  }));
+
+  return createUIMessageStreamResponse({ headers, stream, consumeSseStream: consumeStream });
 }
