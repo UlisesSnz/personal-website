@@ -5,6 +5,7 @@ import { getMessages, getTranslations, setRequestLocale } from 'next-intl/server
 import { notFound } from 'next/navigation';
 import { redirect } from 'next/navigation';
 import { draftMode } from 'next/headers';
+import { getAgentChatMode } from '@/agent/server/model';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import siteMetadata from '@/utils/siteMetaData';
@@ -82,6 +83,8 @@ export default async function RootLayout({ children, params }) {
     const localeDefinition = getLocaleDefinition(locale);
     const englishEnabled = isEnglishEnabled();
     const isProduction = process.env.VERCEL_ENV === 'production';
+    const chatMode = getAgentChatMode();
+    const showBugLocally = process.env.NODE_ENV === 'development' && (chatMode === 'live' || chatMode === 'unconfigured');
     const [{ capitalizeTitles, hideBug }, contentVersion] = await Promise.all([
         getSiteSettings(locale),
         isProduction && !isPreview ? getPublishedContentVersion(locale) : undefined,
@@ -102,7 +105,7 @@ export default async function RootLayout({ children, params }) {
                 <NextIntlClientProvider messages={messages}>
                     <CanaryPageProvider>
                         <LocalePathProvider>
-                            <Navbar englishEnabled={englishEnabled || isPreview} hideBug={hideBug} />
+                            <Navbar chatMode={chatMode} englishEnabled={englishEnabled || isPreview} hideBug={hideBug && !showBugLocally} />
                             {isPreview && <PreviewControls />}
                             {children}
                             <Footer />

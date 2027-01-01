@@ -2,10 +2,11 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import CanaryPromptInput from "@/agent/client/components/CanaryPromptInput";
+import useAgentChat from "@/agent/client/use-agent-chat";
 import CanarySprite from "@/components/Canary/CanarySprite";
 import { ChatBubbleIcon, CollapseIcon } from "@/components/Shared/Icons";
-import CanaryPromptInput from "./CanaryPromptInput";
 import useCanaryMotion, { canaryActions } from "./useCanaryMotion";
 import styles from "./CanaryAssistant.module.css";
 
@@ -20,8 +21,10 @@ function subscribeToReducedMotion(onChange) {
   return () => mediaQuery.removeEventListener("change", onChange);
 }
 
-export default function NavbarCanary({ label, menuOpen, mode, onOpenPanel }) {
+export default function NavbarCanary({ chatMode, label, menuOpen, mode, onOpenPanel }) {
   const t = useTranslations("CanaryAssistant");
+  const locale = useLocale();
+  const chat = useAgentChat({ locale, mode: chatMode });
   const panelId = useId();
   const headerButton = useRef(null);
   const floating = useRef(null);
@@ -32,7 +35,6 @@ export default function NavbarCanary({ label, menuOpen, mode, onOpenPanel }) {
   const [headerTriggerClipped, setHeaderTriggerClipped] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
-  const [draft, setDraft] = useState("");
   const [playingHappy, setPlayingHappy] = useState(false);
   const reducedMotion = useSyncExternalStore(
     subscribeToReducedMotion,
@@ -157,7 +159,7 @@ export default function NavbarCanary({ label, menuOpen, mode, onOpenPanel }) {
 
   function changeDraft(value) {
     edit();
-    setDraft(value);
+    chat.setDraft(value);
   }
 
   const launcherCanary = (
@@ -253,11 +255,15 @@ export default function NavbarCanary({ label, menuOpen, mode, onOpenPanel }) {
         >
           {composerOpen ? (
             <CanaryPromptInput
+              canSend={chat.canSend}
               compact
-              draft={draft}
+              draft={chat.draft}
               inputRef={floatingInput}
               onDraftChange={changeDraft}
               onInputFocus={interact}
+              onSend={() => {
+                if (chat.sendDraft()) openPanel();
+              }}
               leading={(
                 <div className="relative grid shrink-0">
                   {capsuleFlower}
@@ -294,12 +300,13 @@ export default function NavbarCanary({ label, menuOpen, mode, onOpenPanel }) {
       {panelOpen && (
         <CanaryPanel
           action={action}
+          chat={chat}
+          chatMode={chatMode}
           Flower={CanaryFlower}
           flowerPlayDeadline={flowerPlayDeadline}
           finishedPlayDeadline={finishedPlayDeadline}
           sleepingWithFlower={sleepingWithFlower}
           id={panelId}
-          draft={draft}
           onActionEnd={endGesture}
           onAutomaticWakeEnd={finishAutomaticWake}
           onClose={closePanel}
@@ -309,7 +316,6 @@ export default function NavbarCanary({ label, menuOpen, mode, onOpenPanel }) {
           onMascotClick={clickMascot}
           onReturnChange={setReturningToCenter}
           onSleepPosition={rememberSleepPosition}
-          onSuggestion={setDraft}
           reducedMotion={reducedMotion}
           sleepPosition={sleepPosition}
           waking={waking}

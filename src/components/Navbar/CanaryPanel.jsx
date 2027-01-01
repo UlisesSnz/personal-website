@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import { ArrowRightIcon, CloseIcon } from "@sanity/icons";
 import { useTranslations } from "next-intl";
+import CanaryChatMessages from "@/agent/client/components/CanaryChatMessages";
+import CanaryPromptInput from "@/agent/client/components/CanaryPromptInput";
 import CanarySprite from "@/components/Canary/CanarySprite";
 import CanaryContextBubble from "./CanaryContextBubble";
-import CanaryPromptInput from "./CanaryPromptInput";
 import styles from "./CanaryAssistant.module.css";
 import { mobileNavigationQuery } from "./navigationViewport";
 import { canaryActions } from "./useCanaryMotion";
@@ -16,7 +17,8 @@ const flowerSize = 46;
 
 export default function CanaryPanel({
   action,
-  draft,
+  chat,
+  chatMode,
   Flower,
   flowerPlayDeadline,
   finishedPlayDeadline,
@@ -30,7 +32,6 @@ export default function CanaryPanel({
   onMascotClick,
   onReturnChange,
   onSleepPosition,
-  onSuggestion,
   reducedMotion,
   sleepPosition,
   sleepingWithFlower,
@@ -41,7 +42,9 @@ export default function CanaryPanel({
   const stage = useRef(null);
   const mascotButton = useRef(null);
   const closeButton = useRef(null);
+  const content = useRef(null);
   const input = useRef(null);
+  const { messages, busy, hasError } = chat;
   const headingId = `${id}-heading`;
   const revealFocusedControl = useEffectEvent(() => onClose({ restoreFocus: false }));
   const playingWithFlower = flowerPlayDeadline !== null;
@@ -93,6 +96,13 @@ export default function CanaryPanel({
       beginReturn(mascotButton.current, { flower, wake: action === "sleep", finishApproach });
     }
   }
+
+  useLayoutEffect(() => {
+    const container = content.current;
+    if (container && (messages.length || busy || hasError)) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, [messages, busy, hasError]);
 
   useLayoutEffect(() => {
     const dialog = panel.current;
@@ -175,7 +185,7 @@ export default function CanaryPanel({
           <CloseIcon aria-hidden="true" />
         </button>
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-6 pb-5 pt-2">
+        <div ref={content} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-6 pb-5 pt-2">
           <div className="mx-auto w-full max-w-[25rem]">
             <div className={styles.mascotStage}>
               <CanaryContextBubble />
@@ -253,7 +263,7 @@ export default function CanaryPanel({
                     type="button"
                     onClick={() => {
                       onInteract();
-                      onSuggestion(t(key));
+                      chat.setDraft(t(key));
                       input.current?.focus({ preventScroll: true });
                     }}
                   >
@@ -263,18 +273,32 @@ export default function CanaryPanel({
                 </li>
               ))}
             </ul>
+            <CanaryChatMessages
+              messages={messages}
+              busy={busy}
+              hasError={hasError}
+              rateLimited={chat.rateLimited}
+            />
           </div>
         </div>
 
         <div className="mx-auto w-full max-w-[32rem] shrink-0 px-4 pb-4 pt-2">
+          {chatMode === "simulation" && (
+            <p className="mb-1.5 px-2 text-xs text-dark/70 dark:text-light/70">{t("simulation")}</p>
+          )}
+          {chatMode === "unconfigured" && (
+            <p className="mb-1.5 px-2 text-xs text-dark/70 dark:text-light/70">{t("chatConfigMissing")}</p>
+          )}
           <CanaryPromptInput
-            draft={draft}
+            canSend={chat.canSend}
+            draft={chat.draft}
             inputRef={input}
             onDraftChange={(value) => {
               returnMascotToCenter({ finishApproach: true });
               onDraftChange(value);
             }}
             onInputFocus={onInteract}
+            onSend={chat.sendDraft}
           />
         </div>
       </div>

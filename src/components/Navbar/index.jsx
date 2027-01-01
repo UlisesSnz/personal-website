@@ -13,7 +13,7 @@ import LanguageSwitcher from './LanguageSwitcher';
 import NavbarCanary from './NavbarCanary';
 import { mobileNavigationQuery } from './navigationViewport';
 
-const Navbar = ({ englishEnabled = false, hideBug = false }) => {
+const Navbar = ({ chatMode = 'unavailable', englishEnabled = false, hideBug = false }) => {
     const t = useTranslations('Navigation');
     const [mode, setMode] = useThemeSwitcher();
     const [isOpen, setIsOpen] = useState(false);
@@ -109,6 +109,7 @@ const Navbar = ({ englishEnabled = false, hideBug = false }) => {
             <div className={`ml-6 shrink-0 items-center gap-4 lg:ml-0 ${hideBug ? 'hidden lg:flex' : 'flex'} ${isOpen ? 'relative z-40' : ''}`}>
                 {!hideBug && (
                     <NavbarCanary
+                        chatMode={chatMode}
                         label={t('askBug')}
                         menuOpen={isOpen}
                         mode={mode}

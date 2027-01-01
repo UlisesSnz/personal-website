@@ -17,6 +17,35 @@ const siteSettings = defineType({
       initialValue: false,
     }),
     defineField({
+      name: 'bugPersonality',
+      title: 'Personalidad de Bug',
+      description: 'Publica los ajustes para aplicarlos al chat en español e inglés.',
+      type: 'object',
+      fields: [
+        defineField({
+          name: 'identity',
+          title: 'Identidad',
+          description: 'Quién es Bug y qué papel tiene en el sitio.',
+          type: 'text',
+          rows: 2,
+        }),
+        defineField({
+          name: 'personality',
+          title: 'Personalidad',
+          description: 'Los rasgos de Bug y cómo se expresa, por ejemplo con curiosidad, cercanía y humor ligero.',
+          type: 'text',
+          rows: 2,
+        }),
+        defineField({
+          name: 'guidelines',
+          title: 'Pautas',
+          description: 'Instrucciones prácticas, como cuándo pedir una aclaración o cómo organizar una respuesta.',
+          type: 'text',
+          rows: 4,
+        }),
+      ],
+    }),
+    defineField({
       name: 'capitalizeSpanishTitles',
       title: 'Capitalize Spanish Titles',
       type: 'boolean',

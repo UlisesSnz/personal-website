@@ -16,6 +16,8 @@
     "sanity:migrate-publication-visibility": "node scripts/migrate-publication-visibility.mjs"
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.112",
+    "@ai-sdk/react": "^4.0.219",
     "@emailjs/browser": "^4.4.1",
     "@lottiefiles/dotlottie-react": "^0.19.1",
     "@lottiefiles/dotlottie-web": "0.72.0",
@@ -30,6 +32,7 @@
     "@sanity/ui": "^3.3.5",
     "@sanity/vision": "^7.1.0",
     "@vercel/analytics": "^1.5.0",
+    "ai": "^7.1.23",
     "eslint": "^9.39.4",
     "eslint-config-next": "16.5.3",
     "framer-motion": "^11.18.2",
