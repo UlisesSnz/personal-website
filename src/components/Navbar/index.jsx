@@ -106,7 +106,7 @@ const Navbar = ({ chatMode = 'unavailable', englishEnabled = false, hideBug = fa
                 </nav>
             </div>
 
-            <div className={`ml-6 shrink-0 items-center gap-4 lg:ml-0 ${hideBug ? 'hidden lg:flex' : 'flex'} ${isOpen ? 'relative z-40' : ''}`}>
+            <div className={`ml-6 shrink-0 items-center gap-4 lg:ml-0 ${hideBug ? 'hidden lg:flex' : 'flex'}`}>
                 {!hideBug && (
                     <NavbarCanary
                         chatMode={chatMode}
@@ -116,10 +116,16 @@ const Navbar = ({ chatMode = 'unavailable', englishEnabled = false, hideBug = fa
                         onOpenPanel={() => setIsOpen(false)}
                     />
                 )}
-                <button className="hidden flex-col items-center justify-center lg:flex" onClick={handleClick} aria-label={isOpen ? t('closeMenu') : t('openMenu')}>
-                    <span className={`bg-dark dark:bg-light block transition-all duration-300 ease-out h-0.5 w-6 rounded-sm ${isOpen ? 'rotate-45 translate-y-1' : '-translate-y-0.5'}`}></span>
-                    <span className={`bg-dark dark:bg-light block transition-all duration-300 ease-out h-0.5 w-6 rounded-sm my-0.5 ${isOpen ? 'opacity-0' : 'opacity-100'}`}></span>
-                    <span className={`bg-dark dark:bg-light block transition-all duration-300 ease-out h-0.5 w-6 rounded-sm ${isOpen ? '-rotate-45 -translate-y-1' : 'translate-y-0.5'}`}></span>
+                <button
+                    type="button"
+                    className={`-mx-2 hidden h-10 w-10 flex-col items-center justify-center rounded-full text-dark dark:text-light lg:flex ${isOpen ? 'relative z-40 bg-light dark:bg-dark' : ''}`}
+                    onClick={handleClick}
+                    aria-expanded={isOpen}
+                    aria-label={isOpen ? t('closeMenu') : t('openMenu')}
+                >
+                    <span className={`block h-0.5 w-6 rounded-sm bg-current transition-transform duration-300 ease-out ${isOpen ? 'rotate-45 translate-y-1' : '-translate-y-0.5'}`}></span>
+                    <span className={`my-0.5 block h-0.5 w-6 rounded-sm bg-current transition-opacity duration-300 ease-out ${isOpen ? 'opacity-0' : 'opacity-100'}`}></span>
+                    <span className={`block h-0.5 w-6 rounded-sm bg-current transition-transform duration-300 ease-out ${isOpen ? '-rotate-45 -translate-y-1' : 'translate-y-0.5'}`}></span>
                 </button>
             </div>
 

@@ -143,13 +143,6 @@ export default function CanaryPanel({
   }, [active, reducedMotion]);
 
   useLayoutEffect(() => {
-    const container = content.current;
-    if (container && active && followsMessages.current) {
-      container.scrollTop = container.scrollHeight;
-    }
-  }, [active, messages, busy, hasError]);
-
-  useLayoutEffect(() => {
     const dialog = panel.current;
     const narrow = window.matchMedia(mobileNavigationQuery);
     let focusFrame = null;
@@ -199,6 +192,14 @@ export default function CanaryPanel({
       if (focusFrame !== null) window.cancelAnimationFrame(focusFrame);
     };
   }, []);
+
+  useLayoutEffect(() => {
+    // The dialog needs to be open before its transcript has a scroll height.
+    const container = content.current;
+    if (panel.current?.open && container && followsMessages.current) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, [messages, busy, hasError]);
 
   return (
     <dialog

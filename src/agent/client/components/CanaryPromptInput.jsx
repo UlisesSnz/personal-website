@@ -43,7 +43,7 @@ export default function CanaryPromptInput({
           }
         }}
       />
-      <div className={`flex shrink-0 items-center ${compact ? "gap-1" : "justify-end"}`}>
+      <div className={`flex shrink-0 items-center ${compact ? styles.compactActions : "justify-end"}`}>
         <button type="submit" className={styles.sendButton} aria-label={t("send")} disabled={!canSend}>
           <ArrowUpIcon aria-hidden="true" />
         </button>

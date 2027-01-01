@@ -87,19 +87,28 @@ export default function NavbarCanary({ chatMode, label, menuOpen, mode, onOpenPa
 
   useLayoutEffect(() => {
     const launcher = floating.current;
+    if (!showFloating || !launcher) return;
+
     const footer = document.getElementById("site-footer");
-    if (!showFloating || !launcher || !footer) return;
+    const viewport = composerOpen ? window.visualViewport : null;
 
     let frame = null;
-    let footerInset = 0;
 
     function updatePosition() {
       frame = null;
-      const inset = Math.max(0, window.innerHeight - footer.getBoundingClientRect().top);
-      if (inset === footerInset) return;
+      const layoutHeight = window.innerHeight;
+      const visibleViewport = viewport?.scale === 1 ? viewport : null;
+      const visibleTop = visibleViewport?.offsetTop ?? 0;
+      const visibleHeight = visibleViewport?.height ?? layoutHeight;
+      const viewportInset = Math.max(0, layoutHeight - visibleTop - visibleHeight);
+      const footerInset = footer ? Math.max(0, layoutHeight - footer.getBoundingClientRect().top) : 0;
+      const maximumBottom = visibleHeight < layoutHeight
+        ? `${layoutHeight - visibleTop - launcher.getBoundingClientRect().height}px`
+        : "100%";
 
-      footerInset = inset;
-      launcher.style.setProperty("--canary-footer-inset", `${inset}px`);
+      launcher.style.setProperty("--canary-viewport-inset", `${viewportInset}px`);
+      launcher.style.setProperty("--canary-footer-inset", `${footerInset}px`);
+      launcher.style.setProperty("--canary-max-bottom", maximumBottom);
     }
 
     function scheduleUpdate() {
@@ -108,18 +117,23 @@ export default function NavbarCanary({ chatMode, label, menuOpen, mode, onOpenPa
 
     const resizeObserver = new ResizeObserver(scheduleUpdate);
     resizeObserver.observe(document.body);
-    resizeObserver.observe(footer);
+    if (footer) resizeObserver.observe(footer);
+    if (viewport) resizeObserver.observe(launcher);
+    viewport?.addEventListener("resize", scheduleUpdate);
+    viewport?.addEventListener("scroll", scheduleUpdate);
     window.addEventListener("resize", scheduleUpdate);
     window.addEventListener("scroll", scheduleUpdate, { passive: true });
     updatePosition();
 
     return () => {
       resizeObserver.disconnect();
+      viewport?.removeEventListener("resize", scheduleUpdate);
+      viewport?.removeEventListener("scroll", scheduleUpdate);
       window.removeEventListener("resize", scheduleUpdate);
       window.removeEventListener("scroll", scheduleUpdate);
       if (frame !== null) window.cancelAnimationFrame(frame);
     };
-  }, [showFloating]);
+  }, [composerOpen, showFloating]);
 
   useLayoutEffect(() => {
     if (!nextFocus.current) return;
@@ -214,6 +228,7 @@ export default function NavbarCanary({ chatMode, label, menuOpen, mode, onOpenPa
       <button
         ref={headerButton}
         type="button"
+        disabled={menuOpen}
         aria-haspopup="dialog"
         aria-expanded={panelOpen}
         aria-controls={panelOpen ? panelId : undefined}

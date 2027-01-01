@@ -22,11 +22,30 @@
     0 0 12px 2px color-mix(in srgb, var(--canary-focus) 20%, transparent);
 }
 
+.compactActions {
+  gap: 0.25rem;
+}
+
 .promptDivider {
   width: 1px;
   height: 1rem;
   margin-inline: 0.125rem;
   background: var(--canary-border);
+}
+
+@media (max-width: 479px) {
+  .compactPrompt {
+    gap: 0.25rem;
+    padding-inline: 0.5rem;
+  }
+
+  .compactActions {
+    gap: 0.125rem;
+  }
+
+  .promptDivider {
+    margin-inline: 0;
+  }
 }
 
 .panelPrompt {
