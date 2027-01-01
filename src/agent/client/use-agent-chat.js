@@ -21,7 +21,15 @@ export default function useAgentChat({ locale, mode }) {
       return { body: { locale, messages: history.slice(-MAX_CHAT_HISTORY_MESSAGES) } };
     },
   }), [locale]);
-  const { messages, status, error, sendMessage } = useChat({ transport });
+  const { messages, status, error, sendMessage } = useChat({
+    transport,
+    onFinish({ message, finishReason, isAbort, isError }) {
+      const incomplete = !finishReason || finishReason === "interrupted";
+      if (!isAbort && !isError && (incomplete || !getChatMessageText(message).trim())) {
+        setSubmissionError(true);
+      }
+    },
+  });
   const text = draft.trim();
   const busy = status === "submitted" || status === "streaming";
   const enabled = mode === "simulation" || mode === "live";
