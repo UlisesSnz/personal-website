@@ -2,14 +2,14 @@ import "server-only";
 
 import { jsonSchema, tool } from "ai";
 import { MAX_CHAT_MESSAGE_LENGTH } from "@/agent/chat-messages";
-import { getPublishedAbout, getPublishedBugProjects, getPublishedBugSkills, searchPublishedAbout, searchPublishedArticles, searchPublishedContent } from "@/sanity/lib/bug-content";
+import { getPublishedAbout, getPublishedBugProjects, getPublishedBugSkills, getPublishedProjectsByIdentifier, getPublishedSiteProjectCandidates, searchPublishedAbout, searchPublishedArticles, searchPublishedContent } from "@/sanity/lib/bug-content";
 import { getPublishedResume } from "@/sanity/lib/published-resume";
 import { answerDates, asksForDate, asksToVerifyDate, dateEvents } from "./date-evidence";
 
-const topics = ["projects", "technologies", "contact", "construction", "about", "recommendations"];
+const topics = ["projects", "project_details", "technologies", "contact", "construction", "about", "recommendations"];
 const intents = ["acknowledge", "greet", "time_on_site", "request", "clarify"];
 const contextActions = ["converse", "lookup", "clarify"];
-const routeFields = ["action", "topic", "request", "query", "contentType", "section", "dates", "includeProjects", "resumeOnly", "verify", "includeResumeDownload"];
+const routeFields = ["action", "topic", "request", "query", "contentType", "section", "dates", "includeProjects", "resumeOnly", "verify", "includeResumeDownload", "projectTargets", "projectFocus", "includeSkills"];
 const contentTypes = ["article", "project", "both"];
 const aboutSections = ["all", "profile", "experience", "education", "theme", "resume"];
 const dateTargetsSchema = { type: "array", minItems: 1, maxItems: 4, items: {
@@ -20,6 +20,14 @@ const dateTargetsSchema = { type: "array", minItems: 1, maxItems: 4, items: {
   },
   required: ["entity", "event"], additionalProperties: false,
 }, description: "Include every entity and type of event requested. Never supply a proposed date." };
+const projectTargetsSchema = { type: "array", minItems: 1, maxItems: 3, items: {
+  type: "object",
+  properties: {
+    kind: { type: "string", enum: ["site", "project"] },
+    name: { type: "string", maxLength: 120, description: "Exact title or slug if the visitor supplied it, otherwise the project's name. Omit for kind site." },
+  },
+  required: ["kind"], additionalProperties: false,
+}, description: "Only for project_details. Use kind site for this website or its blog, and one kind project entry per other named project." };
 const readTimeout = 3000;
 const stopWords = new Set("the and with for from about using what how does has have can could that this into some any me you on of in to or my it work building something sobre para con los las el la un una unos unas del por que como este esta esos esas quien tiene tengo utiliza uses use quiero puedo puedes algunos algunas algo recomendar recomienda recomiendas recommend suggest recomiendame recomendame sugiereme proyectos proyecto projects project posts post articulo articulos articles article desarrollo contenido content blog guias guia guide guides en al su mi nos".split(" "));
 const sentences = {
@@ -50,6 +58,8 @@ const directReplies = {
     greet: "¡Hola! Soy Bug. ¿Qué te gustaría saber sobre Ulises o el sitio?",
     time_on_site: "No tengo una fecha confirmada de cuándo llegué al sitio.",
     clarification_needed: "¿Qué te gustaría saber sobre el sitio?",
+    review_clarification_needed: "¿Qué afirmación quieres que revise?",
+    ambiguous_project: "Encontré varias fichas que coinciden. ¿Cuál es el título completo o el enlace del proyecto que quieres consultar?",
     contact: "Puedes escribirle a Ulises desde la página de Contacto. Ahí encontrarás su correo público y un formulario.",
     article_pending: "Todavía no hay un artículo publicado en español sobre cómo me construyeron.",
     unavailable: "No pude consultar la fuente en este momento. Inténtalo de nuevo en un momento.",
@@ -63,6 +73,8 @@ const directReplies = {
     greet: "Hi! I'm Bug. What would you like to know about Ulises or the site?",
     time_on_site: "I don't have a confirmed date for when I joined the site.",
     clarification_needed: "What would you like to know about the site?",
+    review_clarification_needed: "Which claim would you like me to check?",
+    ambiguous_project: "I found several matching projects. What's the full title or link of the project you mean?",
     contact: "You can reach Ulises through the Contact page, where you'll find his public email and a contact form.",
     article_pending: "There isn't a published article in English about how I was built yet.",
     unavailable: "I couldn't check the source right now. Please try again in a moment.",
@@ -116,6 +128,125 @@ function isAboutBuildingBug({ name, shortDescription, body }) {
 
 function aboutSource(locale) {
   return { title: locale === "es" ? "Sobre mí" : "About", url: `/${locale}/about` };
+}
+
+function projectName(value) {
+  return foldText(normalizedText(value)).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function mentionedProfileSkills(skills, request) {
+  const text = foldText(normalizedText(request));
+  return skills.filter((skill) => {
+    const name = RegExp.escape(foldText(normalizedText(skill)));
+    return new RegExp(`(?<![\\p{L}\\p{N}+#])${name}(?![\\p{L}\\p{N}+#]|\\.[\\p{L}\\p{N}])`, "u").test(text);
+  });
+}
+
+function profileSkillListing(locale, skills) {
+  return locale === "es"
+    ? `En **Sobre mí**, Ulises lista ${skills.join(", ")} entre sus habilidades.`
+    : `In **About**, Ulises lists ${skills.join(", ")} among his skills.`;
+}
+
+function findNamedProjects(documents, name) {
+  const target = projectName(name);
+  const exact = documents.filter((document) => [document.name, document.slug].some((value) => projectName(value) === target));
+  if (exact.length) return exact;
+
+  return documents.filter((document) => ` ${projectName(document.name)} `.includes(` ${target} `));
+}
+
+async function findProjectCandidates(target, locale, signal) {
+  if (target.kind === "site") return getPublishedSiteProjectCandidates(locale, signal);
+
+  const exact = await getPublishedProjectsByIdentifier(locale, target.name, signal);
+  if (exact?.length) return exact;
+
+  const documents = await searchPublishedContent(locale, ["project"], searchInput(target.name), signal);
+  return findNamedProjects((documents ?? []).filter(({ _type }) => _type === "project"), target.name);
+}
+
+function projectChoiceScope(request, previousQuestion) {
+  if (!asksAboutEarlierTechnicalChoice(request) || /\bversion(?:es|s)?\b/.test(requestText(request))) return [];
+  const aspect = requestText(previousQuestion).match(/\b(?:que|what|which) ([\p{L}\p{N}.+#-]+(?: [\p{L}\p{N}.+#-]+){0,3}?) (?:usa[n]?|utiliza[n]?|construy\w*|hic\w*|did|does|do|is|was|were)\b/u)?.[1];
+  return aspect ? searchWords(aspect) : [];
+}
+
+function scopeProjectEvidence({ summary, body, tables }, headings, scope) {
+  if (!scope.length) return { summary, body, tables };
+
+  const matchesScope = (text) => matchedWords(scope, text) === scope.length;
+  const headingsByText = new Set((headings ?? []).map(normalizedText));
+  let inMatchingSection = false;
+  const paragraphs = body.split(/\r?\n\s*\r?\n/).filter((paragraph) => {
+    const matches = matchesScope(paragraph);
+    if (headingsByText.has(normalizedText(paragraph))) inMatchingSection = matches;
+    return inMatchingSection || matches;
+  });
+  return {
+    summary: matchesScope(summary) ? summary : "",
+    body: paragraphs.join("\n\n"),
+    tables: tables.map((rows) => rows.filter((row) => matchesScope(row.join(" ")))).filter((rows) => rows.length),
+  };
+}
+
+function documentsRejectedAlternative({ summary, body, tables }) {
+  const text = foldText([summary, body, tables.flat(2).join(" ")].join(" "));
+  return /\b(?:descart\w*|rechaz\w*|rule[ds]? out|reject\w*|dropped)\b/.test(text);
+}
+
+async function readProjectEvidence(target, locale, signal, scope) {
+  const candidates = await findProjectCandidates(target, locale, signal) ?? [];
+  if (candidates.length > 1 && target.kind === "project") return { status: "ambiguous_project", target };
+  const document = candidates.length === 1 ? candidates[0] : null;
+  const source = contentSource(locale, "projects", document);
+  const summary = shortText(document?.shortDescription, 500);
+  const body = shortText(document?.body, 14_000);
+  const tables = (document?.tables ?? []).filter(({ rows }) => rows?.length).map(({ rows }) => {
+    return rows.map((row) => (row ?? []).slice(0, 6).map((cell) => shortText(cell, 180)));
+  });
+  if (!source || !(summary || body || tables.length)) return { status: "not_found", target };
+  const evidence = scopeProjectEvidence({ summary, body, tables }, document?.headings, scope);
+  return { status: "available", target, title: source.title, ...evidence, source };
+}
+
+async function readProjectDetails(input, locale, signal) {
+  const targets = [...new Map(input.projectTargets.map((target) => [normalizedText(target.name).toLowerCase(), target])).values()];
+  const scope = projectChoiceScope(input.request, input.previousQuestion);
+  const [projects, profile] = await Promise.all([
+    Promise.allSettled(targets.map((target) => readProjectEvidence(target, locale, signal, scope))),
+    input.includeSkills
+      ? readContext({ topic: "technologies" }, locale, signal).catch(() => ({ status: "unavailable" }))
+      : null,
+  ]);
+  const evidence = projects.map((result, index) => result.value ?? { status: "unavailable", target: targets[index] });
+  const statuses = [...evidence.map(({ status }) => status), profile?.status];
+  const status = ["available", "ambiguous_project", "unavailable"].find((status) => statuses.includes(status)) ?? "not_found";
+  const asksForRejection = /\b(?:descart\w*|rechaz\w*|rule[ds]? out|reject\w*)\b/.test(requestText(input.request));
+  const unconfirmedRejection = scope.length && asksForRejection && !profile && evidence.length === 1
+    && evidence[0].status === "available" && !documentsRejectedAlternative(evidence[0]);
+  const skills = [...new Set(profile?.skills?.flatMap(({ items }) => items) ?? [])];
+  const mentionedSkills = mentionedProfileSkills(skills, [input.request, input.previousAssistant].filter(Boolean).join(" "));
+  const profileSkills = (mentionedSkills.length ? mentionedSkills : skills).slice(0, 8);
+  const supplement = profileSkills.length ? profileSkillListing(locale, profileSkills) : profile
+    ? (locale === "es" ? "No pude confirmar las habilidades publicadas en **Sobre mí**." : "I couldn't confirm the skills published in **About**.")
+    : "";
+  const previousQuestion = shortText(input.previousQuestion, 600);
+  return {
+    status,
+    reply: unconfirmedRejection ? (locale === "es"
+      ? `Los pasajes de la ficha sobre «${scope.join(" ")}» no especifican qué alternativa se descartó.`
+      : `The project passages about “${scope.join(" ")}” do not specify which alternative was ruled out.`) : undefined,
+    projectEvidence: evidence.map(({ source, ...project }) => project),
+    conversationReference: {
+      focus: input.projectFocus || undefined,
+      previousQuestion: previousQuestion && previousQuestion !== input.projectFocus ? previousQuestion : undefined,
+    },
+    previousAnswerToReview: shortText(input.previousAssistant, 1600) || undefined,
+    profileListedSeparately: Boolean(supplement),
+    supplement,
+    sources: [...evidence.flatMap(({ source }) => source ? [source] : []), ...(profile?.sources ?? [])],
+  };
 }
 
 function resumeSource(locale, assetId) {
@@ -273,8 +404,11 @@ async function readDateContext(input, locale, signal) {
   };
 }
 
-async function readContext({ topic, request = "", query, section, contentType, includeProjects, resumeOnly }, locale, signal, sharedResume) {
+async function readContext(input, locale, signal, sharedResume) {
+  const { topic, request = "", query, section, contentType, includeProjects, resumeOnly } = input;
   switch (topic) {
+    case "project_details":
+      return readProjectDetails(input, locale, signal);
     case "projects": {
       const documents = await getPublishedBugProjects(locale, signal);
       const projects = (documents ?? []).flatMap((document) => {
@@ -292,8 +426,14 @@ async function readContext({ topic, request = "", query, section, contentType, i
         const items = (section?.skills ?? []).map((value) => shortText(value, 80)).filter(Boolean).slice(0, 20);
         return title && items.length ? [{ title, items }] : [];
       });
+      const verifiedSkills = input.verify ? [...new Set(mentionedProfileSkills(skills.flatMap(({ items }) => items), request))] : [];
+      const verificationReply = verifiedSkills.length ? [
+        profileSkillListing(locale, verifiedSkills),
+        locale === "es" ? "El perfil presenta habilidades generales. Para confirmar su uso en un proyecto concreto, hace falta la documentación de ese proyecto."
+          : "The profile describes general skills. Confirming their use in a particular project requires that project's documentation.",
+      ].join(" ") : undefined;
       return skills.length
-        ? { status: "available", skills, sources: [aboutSource(locale)] }
+        ? { status: "available", skills, reply: verificationReply, ...(query ? { skillFocus: query } : {}), sources: [aboutSource(locale)] }
         : { status: "not_found" };
     }
     case "contact":
@@ -409,7 +549,7 @@ async function resolveTurn(input, locale, signal) {
     case "converse":
       return { topic: "other", status: "out_of_scope" };
     case "clarify":
-      return { status: "clarification_needed" };
+      return { status: input.verify ? "review_clarification_needed" : "clarification_needed" };
     case "lookup":
       if (input.dates?.length) return readDateContext(input, locale, signal);
       if (input.includeResumeDownload) return readContextWithDownload(input, locale, signal);
@@ -432,6 +572,12 @@ function validDateTargets(value) {
     && target.entity.length <= 100 && /[\p{L}\p{N}]/u.test(target.entity) && dateEvents.includes(target.event));
 }
 
+function validProjectTargets(value) {
+  return Array.isArray(value) && value.length > 0 && value.length <= 3 && value.every((target) =>
+    hasOnlyFields(target, ["kind", "name"]) && (target.kind === "site" ? target.name === undefined
+      : target.kind === "project" && typeof target.name === "string" && target.name.length <= 120 && Boolean(projectName(target.name))));
+}
+
 function courtesyReply(value) {
   return typeof value === "string" && value.length <= 150 && !/[\n\r<>\[\]?¿\p{N}]|https?:|www\./iu.test(value)
     ? value.trim() : "";
@@ -439,6 +585,42 @@ function courtesyReply(value) {
 
 function requestText(value) {
   return foldText(normalizedText(value)).replace(/^[¿?¡!.,:;"'“”«»\s]+|[¿?¡!.,:;"'“”«»\s]+$/g, "");
+}
+
+function asksForSiteTechnology(request) {
+  const text = requestText(request);
+  const refersToSite = /\b(?:est[ea] (?:sitio|web|blog|portafolio|pagina web)|(?:this|your) (?:site|website|blog|portfolio))\b/;
+  const asksAboutImplementation = /\b(?:stack|tecnolog\w*|frameworks?|cms|arquitectura|architecture|hosting|tecnic[oa]|technical|con que|built|made with|implement\w*|bases? de datos|databases?|usa[nr]?|utiliza[nr]?|uses?|runs? on)\b/;
+  return refersToSite.test(text) && asksAboutImplementation.test(text);
+}
+
+function asksForProfileTechnology(request) {
+  const text = requestText(request);
+  const refersToUlises = /\b(?:ulises|el autor|the author|the owner)\b/;
+  const refersToProfile = /\b(?:en general|in general|su perfil|his profile|sobre mi|about page|habilidades|skills)\b/;
+  const asksAboutTechnology = /\b(?:stack|tecnolog\w*|frameworks?|lenguajes?|languages?|cms|bases? de datos|databases?|usa[nr]?|utiliza[nr]?|uses?|skills|habilidades)\b/;
+  return refersToUlises.test(text) && refersToProfile.test(text) && asksAboutTechnology.test(text);
+}
+
+function asksToReviewAnswer(request) {
+  const text = requestText(request);
+  return /\b(?:te (?:confundiste|equivocaste)|did you (?:confuse|mix up|mean)|are you (?:sure|certain)|estas segur[oa]|de (?:donde|que fuente) (?:sacaste|obtuviste)|where did you (?:get|find)|por que dijiste|why did you say)\b/.test(text)
+    || /^(?:segur[oa]|really|en serio)$/.test(text);
+}
+
+function refersToEarlierClaim(request) {
+  const text = requestText(request);
+  const bareChallenge = /^(?:segur[oa]|estas segur[oa]|en serio|realmente|(?:no )?te (?:confundiste|equivocaste)|really|are you (?:sure|certain)|did you (?:get it wrong|mix (?:it|them) up)|is (?:that|it) (?:really )?(?:right|correct|true|accurate|in (?:the )?(?:docs|documentation)))(?: (?:de eso|about that))?$/;
+  const sourceOfReference = /^(?:de (?:donde|que fuente) (?:sacaste|obtuviste) (?:eso|esa informacion|ese dato|esa afirmacion)|where did you (?:get|find) (?:that|it|that (?:information|claim)))$/;
+  const reassignment = /^(?:(?:no )?te (?:confundiste|equivocaste)[,;?¿. ]+(?:y )?)?(?:es[ea] es (?:el|la) (?:stack|lista)|(?:is|isn['’]t) that (?:the|his) (?:stack|list)|that(?: is|['’]s) (?:the|his) (?:stack|list))\b/;
+  return bareChallenge.test(text) || sourceOfReference.test(text) || reassignment.test(text);
+}
+
+function asksAboutEarlierTechnicalChoice(request) {
+  const text = requestText(request);
+  const spanish = /^(?:y )?(?:que|cual(?:es)?) (?:otr[ao]s? )?(?:alternativas?|opcion(?:es)?|version(?:es)?)(?: (?:se )?(?:consider\w*|descart\w*|evalu\w*|elig\w*|us\w*|utiliz\w*))?$/;
+  const english = /^(?:and )?(?:what|which) (?:other )?(?:alternatives?|options?|versions?)(?: (?:did (?:they|he|you) (?:consider|rule out|reject|choose|use)|(?:was|were) (?:considered|ruled out|rejected|chosen|used)))?$/;
+  return spanish.test(text) || english.test(text);
 }
 
 function asksForResumeDownload(request) {
@@ -500,7 +682,8 @@ export function createSiteContext(locale, messages) {
     for (const recommendation of result.recommendations ?? []) recommendations.set(recommendation.url, recommendation);
     results.set(key, { topic: input.topic, ...result });
     const { supplement, ...context } = result;
-    return { topic: input.topic, ...context };
+    return { topic: input.topic, ...context, ...(input.verify && input.previousAssistant && !input.dates?.length
+      ? { reviewingPreviousAnswer: true } : {}) };
   }
 
   const turnTool = tool({
@@ -511,13 +694,15 @@ export function createSiteContext(locale, messages) {
         intent: { type: "string", enum: intents },
         request: { type: "string", maxLength: MAX_CHAT_MESSAGE_LENGTH, description: "Verbatim span of the visitor's request. Empty for other intents." },
         reply: { type: "string", maxLength: 150, description: "Only for acknowledge: one short reply in the chat language adapted to the visitor's wording; no facts, links or questions." },
+        verify: { type: "boolean", description: "For a request that challenges a factual answer or asks where an earlier claim came from." },
       },
       required: ["intent", "request"],
       additionalProperties: false,
     }, {
       validate(value) {
-        if (!hasOnlyFields(value, ["intent", "request", "reply"]) || !intents.includes(value.intent)
-          || typeof value.request !== "string" || value.request.length > MAX_CHAT_MESSAGE_LENGTH) {
+        if (!hasOnlyFields(value, ["intent", "request", "reply", "verify"]) || !intents.includes(value.intent)
+          || typeof value.request !== "string" || value.request.length > MAX_CHAT_MESSAGE_LENGTH
+          || (value.verify !== undefined && typeof value.verify !== "boolean")) {
           return invalidInput("Invalid visitor intent.");
         }
 
@@ -528,7 +713,8 @@ export function createSiteContext(locale, messages) {
           return invalidInput("The request must come from the current message.");
         }
         const reply = value.intent === "acknowledge" ? courtesyReply(value.reply) : "";
-        return { success: true, value: { intent: value.intent, request, ...(reply ? { reply } : {}) } };
+        const verify = value.intent === "request" && (value.verify || asksToReviewAnswer(request) || refersToEarlierClaim(request));
+        return { success: true, value: { intent: value.intent, request, ...(reply ? { reply } : {}), ...(verify ? { verify } : {}) } };
       },
     }),
     execute(input) {
@@ -538,21 +724,24 @@ export function createSiteContext(locale, messages) {
   });
 
   const siteTool = tool({
-    description: "Resolve the request identified by classify_turn. Use earlier turns to resolve genuine references, including the topic of a recommendation when the visitor changes the type of content.",
+    description: "Resolve the current request. Use earlier turns to identify a referenced subject or a claim the visitor wants checked.",
     inputSchema: jsonSchema({
       type: "object",
       properties: {
         action: { type: "string", enum: contextActions },
         topic: { type: "string", enum: [...topics, "none"], description: "The site section for lookup. Use none for other actions." },
         request: { type: "string", maxLength: MAX_CHAT_MESSAGE_LENGTH, description: "Copy the request from the classify_turn result verbatim." },
-        query: { type: "string", maxLength: 160, description: "Brief topical search phrase for recommendations or about/theme. Keep important names and useful synonyms, such as 'domótica Home Assistant' for home automation. Resolve follow-ups using the previous topic." },
+        query: { type: "string", maxLength: 160, description: "Brief topical search phrase for recommendations or about/theme. For technologies, an optional focus like 'PostgreSQL' to narrow the profile answer. Keep important names and useful synonyms. Resolve follow-ups from their subject." },
         contentType: { type: "string", enum: contentTypes, description: "For recommendations, choose article, project, or both according to the visitor's request." },
         section: { type: "string", enum: aboutSections, description: "For about, choose resume when asked to download the résumé, all for a general biography, or theme with a query for relevant experience and examples." },
         dates: dateTargetsSchema,
         includeProjects: { type: "boolean", description: "For about, true if the current request also asks for a portfolio list." },
         includeResumeDownload: { type: "boolean", description: "True if the current request also asks to share the résumé link." },
         resumeOnly: { type: "boolean", description: "For about or date requests, true when explicitly asking what the résumé says." },
-        verify: { type: "boolean", description: "For date requests, true if the visitor is asking where an earlier date came from or challenging it." },
+        verify: { type: "boolean", description: "True when the visitor challenges an earlier factual answer or asks for its source. If the claim cannot be identified, use clarify." },
+        projectTargets: projectTargetsSchema,
+        projectFocus: { type: "string", maxLength: 160, description: "For project_details, the specific detail asked for, resolving short follow-ups (for example 'alternatives to the CMS'). A short label, not an answer or quotation." },
+        includeSkills: { type: "boolean", description: "For project_details, true if the visitor also asks about Ulises's general skills or is comparing them to the project." },
       },
       required: ["action", "topic", "request"],
       additionalProperties: false,
@@ -562,20 +751,44 @@ export function createSiteContext(locale, messages) {
           return invalidInput("The route must match the classified request.");
         }
         const decision = getDecision();
-        const { action, topic, query, contentType, section, dates, includeProjects, resumeOnly, verify, includeResumeDownload } = value;
+        const { action, topic, query, contentType, section, dates, includeProjects, resumeOnly, includeResumeDownload, projectTargets, projectFocus, includeSkills } = value;
+        if (value.verify !== undefined && typeof value.verify !== "boolean") return invalidInput("Invalid verification option.");
+        const verify = Boolean(value.verify || decision.verify);
+        const checksEarlierClaim = verify && refersToEarlierClaim(decision.request);
         const explicitDownload = asksForResumeDownload(currentTurn);
         const wantsProjects = Boolean(includeProjects) || asksForProjectList(currentTurn);
+        const namesProfile = /\b(?:ulises|su perfil|his profile|sobre mi|about page|habilidades|skills|en general|in general)\b/.test(requestText(decision.request));
+        const followsTechnicalChoice = asksAboutEarlierTechnicalChoice(decision.request);
+        const previousQuestionToExtend = followsTechnicalChoice ? shortText(previousUserText, 600) : "";
+        const followsSiteTechnology = asksForSiteTechnology(previousUserText)
+          && (Boolean(checksEarlierClaim && previousAssistant) || followsTechnicalChoice);
+        const wantsSiteTechnology = asksForSiteTechnology(decision.request) || followsSiteTechnology;
+        const wantsProfileTechnology = asksForProfileTechnology(decision.request);
+        const siteTechnology = {
+          action: "lookup", topic: "project_details", request: decision.request, projectTargets: [{ kind: "site" }],
+          includeResumeDownload: explicitDownload || Boolean(includeResumeDownload),
+          includeSkills: Boolean(verify && namesProfile), verify,
+          previousQuestion: previousUserText,
+          previousAssistant: checksEarlierClaim ? previousAssistant : undefined,
+          projectFocus: previousQuestionToExtend,
+        };
+        const profileTechnology = {
+          action: "lookup", topic: "technologies", request: decision.request, verify,
+          includeResumeDownload: explicitDownload || Boolean(includeResumeDownload),
+        };
         if (action !== "lookup") {
-          if (topic !== "none" || Object.keys(value).some((key) => !["action", "topic", "request"].includes(key))) {
+          if (topic !== "none" || !hasOnlyFields(value, action === "clarify" ? ["action", "topic", "request", "verify"] : ["action", "topic", "request"])) {
             return invalidInput("A conversational route cannot select site content.");
           }
+          if (wantsSiteTechnology) return { success: true, value: siteTechnology };
+          if (wantsProfileTechnology) return { success: true, value: profileTechnology };
           if (explicitDownload) return { success: true, value: {
             action: "lookup", topic: wantsProjects ? "projects" : "about", section: "resume", includeResumeDownload: true,
           } };
-          return { success: true, value: { action: asksForDate(decision.request) ? "clarify" : action } };
+          return { success: true, value: { action: asksForDate(decision.request) ? "clarify" : action, verify } };
         }
         if (!topics.includes(topic)
-          || (query !== undefined && ((topic !== "recommendations" && topic !== "about") || typeof query !== "string" || query.length > 160))
+          || (query !== undefined && (!["recommendations", "about", "technologies"].includes(topic) || typeof query !== "string" || query.length > 160))
           || (contentType !== undefined && (topic !== "recommendations" || !contentTypes.includes(contentType)))
           || (section !== undefined && (topic !== "about" || !aboutSections.includes(section)))
           || (topic === "about" && section !== undefined && !["theme", "resume"].includes(section) && Boolean(query?.trim()))
@@ -583,8 +796,17 @@ export function createSiteContext(locale, messages) {
           || (includeProjects !== undefined && typeof includeProjects !== "boolean")
           || (includeResumeDownload !== undefined && typeof includeResumeDownload !== "boolean")
           || (resumeOnly !== undefined && (!(topic === "about" || dates?.length) || typeof resumeOnly !== "boolean"))
-          || (verify !== undefined && (!dates?.length || typeof verify !== "boolean"))) {
+          || (topic === "project_details" ? !validProjectTargets(projectTargets) : projectTargets !== undefined)
+          || (projectFocus !== undefined && (topic !== "project_details" || typeof projectFocus !== "string" || projectFocus.length > 160))
+          || (includeSkills !== undefined && (topic !== "project_details" || typeof includeSkills !== "boolean"))) {
           return invalidInput("Invalid options for the selected site topic.");
+        }
+        if (checksEarlierClaim && !previousAssistant && !dates?.length) return { success: true, value: { action: "clarify", verify } };
+        if (["technologies", "construction"].includes(topic) && wantsSiteTechnology) {
+          return { success: true, value: siteTechnology };
+        }
+        if (!wantsSiteTechnology && wantsProfileTechnology && (topic === "construction" || (topic === "project_details" && !includeSkills))) {
+          return { success: true, value: profileTechnology };
         }
         const searchQuery = query?.trim() ?? "";
         const wantsDownload = explicitDownload || Boolean(includeResumeDownload) || (section === "resume" && !searchQuery);
@@ -622,7 +844,11 @@ export function createSiteContext(locale, messages) {
           includeResumeDownload: wantsDownload,
           resumeOnly,
           verify,
-          previousAssistant: verify ? previousAssistant : undefined,
+          previousAssistant: (checksEarlierClaim || (verify && dates?.length)) ? previousAssistant : undefined,
+          previousQuestion: topic === "project_details" ? previousUserText : undefined,
+          projectTargets,
+          projectFocus: previousQuestionToExtend || normalizedText(projectFocus),
+          includeSkills: includeSkills && (!verify || namesProfile),
         } };
       },
     }),
@@ -670,6 +896,7 @@ export function createSiteContext(locale, messages) {
     get intent() { return getDecision()?.intent; },
     get requestsDates() { return getDecision()?.intent === "request" && asksForDate(currentTurn); },
     get hasContext() { return results.size === 1; },
+    get topic() { return results.values().next().value?.topic; },
     get supplement() { return results.values().next().value?.supplement; },
     clarification: directReplies[locale].clarification_needed,
     get recommendations() { return [...recommendations.values()].slice(0, 3); },

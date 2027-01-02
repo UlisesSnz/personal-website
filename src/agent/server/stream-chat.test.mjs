@@ -800,6 +800,322 @@ test("a general project answer cannot stream an unsupported year copied from his
   assert.match(stream, /un año sin confirmar/);
 });
 
+const siteProject = {
+  _id: "site-es", _type: "project", language: "es", name: "Implementación del portafolio",
+  slug: { current: "implementacion" }, projectUrl: "https://ulisessanchez.me/", indexPage: true,
+  shortDescription: "El sitio actual usa Next.js y Sanity.",
+  description: [
+    { _type: "block", style: "normal", children: [{ _type: "span", text: "La migración anterior usó Pages Router. Strapi se evaluó como alternativa." }] },
+    { _type: "portableTable", table: { rows: [
+      { cells: ["Actualizar a Next 16", "Implementado"] },
+      { cells: ["Agregar transiciones de página", "Descartado"] },
+    ] } },
+  ],
+};
+const projectDetails = { topic: "project_details", projectTargets: [{ kind: "site" }] };
+const techProfile = {
+  _id: "skills", _type: "profile", language: "es",
+  skillSections: [{ title: "Tecnologías", skills: ["Supabase", "PostgreSQL"] }],
+};
+
+test("a question about this site's stack looks up its published project, even if routed to general skills", async (t) => {
+  const documents = [
+    siteProject,
+    techProfile,
+    { ...siteProject, _id: "another", name: "Stack de este sitio", projectUrl: "https://other.example" },
+    { ...siteProject, _id: "drafts.site-es", slug: { current: "draft" } },
+    { ...siteProject, _id: "hidden", hideFromProjects: true },
+    { ...siteProject, _id: "private", indexPage: false, readyToPublish: true },
+  ];
+  const read = t.mock.fn(queryFixture(documents));
+  const results = replyWithTool(t, "technologies", "El proyecto documenta Next.js y Sanity.", read);
+  const response = await streamAgentChat(chatRequest(undefined, { text: "Que stack usa este sitio?" }));
+  const stream = await response.text();
+  assert.equal(read.mock.callCount(), 1);
+  assert.equal(results[0].topic, "project_details");
+  assert.equal(results[0].projectEvidence[0].summary, siteProject.shortDescription);
+  assert.match(results[0].projectEvidence[0].body, /Pages Router.*alternativa/);
+  assert.deepEqual(results[0].projectEvidence[0].tables, [[
+    ["Actualizar a Next 16", "Implementado"], ["Agregar transiciones de página", "Descartado"],
+  ]]);
+  assert.equal(results[0].profileListedSeparately, false);
+  assert.match(stream, /"url":"\/es\/projects\/implementacion"/);
+  assert.doesNotMatch(stream, /\/es\/about|Supabase|data-recommendation/);
+});
+
+test("an objection can recheck the site and the profile in one turn, while later thanks performs no lookup", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const question = "Que stack usa este sitio?";
+  const quotedAnswer = "El sitio usa Next.js y Supabase.";
+  const correction = "Confundí el perfil de Ulises con el sitio. La ficha del sitio documenta Next.js y Sanity.";
+  const history = [
+    { id: "site-question", role: "user", parts: [{ type: "text", text: question }] },
+    { id: "wrong-answer", role: "assistant", parts: [{ type: "text", text: quotedAnswer }] },
+  ];
+  const challenge = "No te confundiste y ese es el stack que usa Ulises en general?";
+  const read = t.mock.fn(queryFixture([siteProject, techProfile]));
+  const route = t.mock.fn((messages) => {
+    assert.ok(messages.some(({ content }) => content === quotedAnswer));
+    return "technologies";
+  });
+  mockProvider(t, async (request) => {
+    const { messages } = await request.json();
+    const evidence = JSON.parse(messages.find(({ tool_call_id }) => tool_call_id === "site-context-test").content);
+    assert.equal(evidence.reviewingPreviousAnswer, true);
+    assert.equal(evidence.previousAnswerToReview, quotedAnswer);
+    assert.ok(!messages.some(({ role, content }) => role === "assistant" && content === quotedAnswer));
+    assert.match(evidence.projectEvidence[0].summary, /Next\.js y Sanity/);
+    assert.equal(evidence.profileListedSeparately, true);
+    assert.doesNotMatch(JSON.stringify(evidence.projectEvidence), /Supabase|PostgreSQL/);
+    return modelReply(modelChunk({ content: correction }, "stop"));
+  }, null, read, route, (latest) => latest === challenge
+    ? { intent: "request", request: "ese es el stack que usa Ulises en general?" }
+    : { intent: "acknowledge", request: "", reply: "¡De nada, gracias por preguntar!" });
+
+  const response = await streamAgentChat(chatRequest(undefined, { text: challenge, history }));
+  const stream = await response.text();
+  assert.match(stream, /Confundí el perfil/);
+  assert.match(stream, /Ulises lista Supabase entre sus habilidades/);
+  assert.match(stream, /"url":"\/es\/projects\/implementacion"/);
+  assert.match(stream, /"url":"\/es\/about"/);
+  assert.equal(read.mock.callCount(), 2);
+
+  const thanks = await streamAgentChat(chatRequest(undefined, {
+    text: "Vale, gracias Bug",
+    history: [...history, { id: "check", role: "user", parts: [{ type: "text", text: challenge }] },
+      { id: "correction", role: "assistant", parts: [{ type: "text", text: correction }] }],
+  }));
+  assert.match(await thanks.text(), /¡De nada, gracias por preguntar!/);
+  assert.equal(route.mock.callCount(), 1);
+  assert.equal(read.mock.callCount(), 2);
+});
+
+test("the initial verification intent survives routing a short follow-up in English", async (t) => {
+  process.env.ENGLISH_ENABLED = "true";
+  const site = { ...siteProject, language: "en", slug: { current: "personal-site" } };
+  const history = [
+    { id: "site-question", role: "user", parts: [{ type: "text", text: "What CMS does this site use?" }] },
+    { id: "wrong-answer", role: "assistant", parts: [{ type: "text", text: "The site's CMS is Supabase." }] },
+  ];
+  mockProvider(t, async (request) => {
+    const { messages } = await request.json();
+    const evidence = JSON.parse(messages.find(({ tool_call_id }) => tool_call_id === "site-context-test").content);
+    assert.equal(evidence.reviewingPreviousAnswer, true);
+    assert.equal(evidence.profileListedSeparately, false);
+    return modelReply(modelChunk({ content: "I gave the wrong CMS. The project documents Sanity." }, "stop"));
+  }, null, queryFixture([site]), "construction", (latest) => ({ intent: "request", request: latest, verify: true }));
+  const response = await streamAgentChat(chatRequest(undefined, { locale: "en", text: "Is that really in the docs?", history }));
+  const stream = await response.text();
+  assert.match(stream, /I gave the wrong CMS/);
+  assert.match(stream, /"url":"\/en\/projects\/personal-site"/);
+  assert.doesNotMatch(stream, /\/en\/about/);
+});
+
+test("a factual question can use the English site and a named project without citing a related match", async (t) => {
+  process.env.ENGLISH_ENABLED = "true";
+  const site = { ...siteProject, _id: "site-en", language: "en", name: "Personal site", slug: { current: "personal-site" },
+    projectUrl: "https://ulisessanchez.me/en", shortDescription: "The site uses Sanity for content." };
+  const named = { ...site, _id: "field-notes", name: "Field Notes — Journal", slug: { current: "field-notes-journal" },
+    projectUrl: "https://field-notes.example", shortDescription: "Field Notes stores public entries in SQLite." };
+  const related = { ...named, _id: "data-tools", name: "Data tools", slug: { current: "data-tools" }, shortDescription: "Can import Field Notes entries." };
+  const route = { ...projectDetails, projectTargets: [...projectDetails.projectTargets, { kind: "project", name: "Field Notes" }] };
+  const evidence = replyWithTool(t, route, "The site uses Sanity for content. Field Notes uses SQLite.", queryFixture([siteProject, site, named, related]));
+  const response = await streamAgentChat(chatRequest(undefined, { locale: "en", text: "Does this site use the same database as Field Notes?" }));
+  const stream = await response.text();
+  assert.deepEqual(evidence[0].projectEvidence.map(({ title }) => title), [site.name, named.name]);
+  assert.match(stream, /"url":"\/en\/projects\/personal-site"/);
+  assert.match(stream, /"url":"\/en\/projects\/field-notes-journal"/);
+  assert.doesNotMatch(stream, /data-tools|\/es\/projects|data-recommendation/);
+});
+
+test("ambiguous site candidates and unrelated project mentions leave only the independently supported skills", async (t) => {
+  const related = { ...siteProject, _id: "related", name: "Importador", slug: { current: "importador" },
+    shortDescription: "Importa documentos de Mi Diario", projectUrl: "https://importer.example" };
+  const duplicate = { ...siteProject, _id: "duplicate", slug: { current: "duplicate" } };
+  const route = { ...projectDetails, projectTargets: [...projectDetails.projectTargets, { kind: "project", name: "Mi Diario" }], includeSkills: true };
+  const evidence = replyWithTool(t, route, "Puedo confirmar las habilidades de Ulises. No pude confirmar los proyectos.", queryFixture([siteProject, duplicate, related, techProfile]));
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿Qué tecnologías usan este sitio y Mi Diario, y cuáles usa Ulises?" }));
+  const stream = await response.text();
+  assert.deepEqual(evidence[0].projectEvidence.map(({ status }) => status), ["not_found", "not_found"]);
+  assert.match(stream, /"url":"\/es\/about"/);
+  assert.doesNotMatch(stream, /sourceId":"\/es\/projects/);
+});
+
+test("a challenge without an earlier answer asks which claim to check instead of searching", async (t) => {
+  mockProvider(t, () => assert.fail("No model reply is needed"), null, () => assert.fail("No project to read"),
+    { ...projectDetails, verify: true });
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿De dónde sacaste eso?" }));
+  const stream = await response.text();
+  assert.match(stream, /¿Qué afirmación quieres que revise\?/);
+  assert.doesNotMatch(stream, /source-url/);
+});
+
+test("an explicit site claim can be checked at the start of a chat despite a construction route", async (t) => {
+  const evidence = replyWithTool(t, { topic: "construction", verify: true }, "La ficha documenta Sanity.", queryFixture([siteProject]));
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿De dónde sacaste que este sitio usa Sanity?" }));
+  const stream = await response.text();
+  assert.equal(evidence[0].previousAnswerToReview, undefined);
+  assert.match(stream, /La ficha documenta Sanity/);
+  assert.match(stream, /"url":"\/es\/projects\/implementacion"/);
+  assert.doesNotMatch(stream, /¿Qué afirmación/);
+});
+
+test("an earlier site answer does not replace a new construction or skills question", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const history = [
+    { id: "site-question", role: "user", parts: [{ type: "text", text: "¿Qué stack usa este sitio?" }] },
+    { id: "site-reply", role: "assistant", parts: [{ type: "text", text: "El portafolio usa Sanity." }] },
+  ];
+  const construction = { _id: "article-bug", _type: "article", name: "Cómo construí a Bug, el canario virtual",
+    slug: { current: "construi-a-bug" }, language: "es", readyToPublish: true,
+    shortDescription: "Creé a Bug, la mascota del portafolio, como asistente." };
+  const courtesy = "Gracias por aclarar de dónde sacaste la información. ¿Cómo te construyeron?";
+  const profileQuestion = "¿De dónde sacaste que Ulises usa PostgreSQL en sus proyectos en general?";
+  const contexts = [];
+  const observedDecisions = [];
+  mockProvider(t, async (request) => {
+    const { messages } = await request.json();
+    observedDecisions.push(JSON.parse(messages.find(({ tool_call_id }) => tool_call_id === "turn-test").content));
+    const result = JSON.parse(messages.find(({ tool_call_id }) => tool_call_id === "site-context-test").content);
+    contexts.push(result);
+    return modelReply(modelChunk({ content: "La fuente publicada responde a tu pregunta." }, "stop"));
+  }, null, queryFixture([siteProject, techProfile, construction]), (messages) => {
+    const newest = messages.filter(({ role }) => role === "user").at(-1).content;
+    return newest === courtesy ? "construction" : { action: "clarify", topic: "none", verify: true };
+  }, (latest) => ({ intent: "request", request: latest === courtesy ? "¿Cómo te construyeron?" : latest }));
+
+  const articleReply = await streamAgentChat(chatRequest(undefined, { text: courtesy, history }));
+  const articleStream = await articleReply.text();
+  assert.match(articleStream, /"url":"\/es\/blog\/construi-a-bug"/);
+  assert.doesNotMatch(articleStream, /\/es\/projects/);
+  assert.equal(observedDecisions[0].verify, undefined);
+  assert.equal(contexts[0].topic, "construction");
+
+  const profileReply = await streamAgentChat(chatRequest(undefined, { text: profileQuestion, history }));
+  const profileStream = await profileReply.text();
+  assert.match(profileStream, /"url":"\/es\/about"/);
+  assert.match(profileStream, /Ulises lista PostgreSQL entre sus habilidades/);
+  assert.doesNotMatch(profileStream, /\/es\/projects/);
+  assert.equal(contexts.length, 1);
+});
+
+test("the routing model can name a skill to check in the public profile", async (t) => {
+  const topic = { topic: "technologies", query: "PostgreSQL general skills" };
+  mockProvider(t, () => assert.fail("The profile itself supplies the verified skill"), null, queryFixture([techProfile, siteProject]), topic);
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿De dónde sacaste que Ulises usa PostgreSQL en general?" }));
+  const stream = await response.text();
+  assert.match(stream, /Ulises lista PostgreSQL entre sus habilidades/);
+  assert.match(stream, /"url":"\/es\/about"/);
+  assert.doesNotMatch(stream, /\/es\/projects/);
+});
+
+test("a neutral follow-up carries its resolved aspect and prior question as context only", async (t) => {
+  t.mock.method(console, "info", () => {});
+  const references = [];
+  const scopedBodies = [];
+  const question = "¿Y qué alternativa descartaron?";
+  const priorCms = "¿Qué CMS usa este sitio?";
+  const priorFramework = "¿Con qué framework construyeron este sitio?";
+  const discardedReply = "Hablamos de las alternativas, pero aún no hemos confirmado cuál descartaron.";
+  const topicSections = [
+    ["h2", "Tecnologías del framework"],
+    ["normal", "La primera implementación se desarrolló con Next.js y descartó un prototipo anterior."],
+    ["h2", "Integración del CMS"],
+    ["normal", "El proyecto descartó Outstatic por sus limitaciones de traducción."],
+  ].map(([style, text]) => ({ _type: "block", style, children: [{ _type: "span", text }] }));
+  const project = { ...siteProject, description: topicSections };
+  const route = (messages) => messages.some(({ content }) => content === priorCms)
+    ? { ...projectDetails, projectFocus: "alternativas al CMS" }
+    : "construction";
+  mockProvider(t, async (request) => {
+    const { messages } = await request.json();
+    const result = JSON.parse(messages.find(({ tool_call_id }) => tool_call_id === "site-context-test").content);
+    assert.ok(!messages.some(({ role, content }) => role === "assistant" && content === discardedReply));
+    assert.equal(result.previousAnswerToReview, undefined);
+    references.push(result.conversationReference);
+    scopedBodies.push(result.projectEvidence[0].body);
+    return modelReply(modelChunk({ content: "La ficha distingue las alternativas evaluadas." }, "stop"));
+  }, null, queryFixture([project]), route);
+
+  for (const priorQuestion of [priorCms, priorFramework]) {
+    const history = [
+      { id: "site-question", role: "user", parts: [{ type: "text", text: priorQuestion }] },
+      { id: "site-reply", role: "assistant", parts: [{ type: "text", text: discardedReply }] },
+    ];
+    const response = await streamAgentChat(chatRequest(undefined, { text: question, history }));
+    assert.match(await response.text(), /"url":"\/es\/projects\/implementacion"/);
+  }
+  assert.deepEqual(references, [
+    { focus: priorCms },
+    { focus: priorFramework },
+  ]);
+  assert.match(scopedBodies[0], /descartó Outstatic/);
+  assert.doesNotMatch(scopedBodies[0], /Next\.js/);
+  assert.match(scopedBodies[1], /implementación se desarrolló con Next\.js/);
+  assert.doesNotMatch(scopedBodies[1], /Outstatic/);
+});
+
+test("a comparison alone does not establish that a framework alternative was ruled out", async (t) => {
+  const blocks = [
+    ["h2", "Framework del sitio"],
+    ["normal", "La ficha presenta Next.js y compara características de otros frameworks."],
+    ["h2", "CMS"],
+    ["normal", "El proyecto descartó Outstatic."],
+  ].map(([style, text]) => ({ _type: "block", style, children: [{ _type: "span", text }] }));
+  const read = queryFixture([{ ...siteProject, description: blocks }]);
+  mockProvider(t, () => assert.fail("No documented rejection in the requested category"), null, read, projectDetails);
+  const response = await streamAgentChat(chatRequest(undefined, {
+    text: "¿Y qué alternativa descartaron?",
+    history: [
+      { id: "q", role: "user", parts: [{ type: "text", text: "¿Con qué framework construyeron este sitio?" }] },
+      { id: "a", role: "assistant", parts: [{ type: "text", text: "Utiliza Next.js." }] },
+    ],
+  }));
+  const stream = await response.text();
+  assert.match(stream, /«framework» no especifican qué alternativa se descartó/);
+  assert.match(stream, /"url":"\/es\/projects\/implementacion"/);
+  assert.doesNotMatch(stream, /Outstatic/);
+});
+
+test("exact project slugs and titles are resolved before ranking other content", async (t) => {
+  const map = { ...siteProject, _id: "map", name: "Biblioteca de mapas", slug: { current: "atlas-local" } };
+  const prototype = { ...siteProject, _id: "prototype", name: "Bit Atlas", slug: { current: "bit-atlas" }, date: "2024-01-01" };
+  const related = Array.from({ length: 7 }, (_, index) => ({
+    ...prototype,
+    _id: `integration-${index}`, name: `Integración ${index}`, slug: { current: `integracion-${index}` },
+    shortDescription: "Integra Bit Atlas", date: "2026-01-01",
+  }));
+  const read = t.mock.fn(queryFixture([map, prototype, ...related,
+    { ...map, _id: "foreign", language: "en" },
+    { ...map, _id: "hidden", hideFromProjects: true },
+    { ...map, _id: "drafts.map" },
+  ]));
+  const evidence = replyWithTool(t, (messages) => {
+    const name = messages.some(({ role, content }) => role === "user" && content.includes("atlas-local")) ? "atlas-local" : "BIT ATLAS";
+    return { topic: "project_details", projectTargets: [{ kind: "project", name }] };
+  }, "Consulté la ficha exacta.", read);
+  for (const [name, slug] of [["atlas-local", "atlas-local"], ["BIT ATLAS", "bit-atlas"]]) {
+    const response = await streamAgentChat(chatRequest(undefined, { text: `¿Qué tecnologías usa el proyecto ${name}?` }));
+    assert.match(await response.text(), new RegExp(`"url":"/es/projects/${slug}"`));
+  }
+  assert.deepEqual(evidence.map((result) => result.projectEvidence[0].title), [map.name, prototype.name]);
+  assert.equal(read.mock.callCount(), 2);
+  assert.ok(read.mock.calls.every(({ arguments: [, query] }) => query.includes("== $identifier")));
+});
+
+test("ambiguous factual project matches ask for a full title without citing a guessed project", async (t) => {
+  const first = { ...siteProject, _id: "faro-ui", name: "Faro UI", slug: { current: "faro-ui" } };
+  const second = { ...first, _id: "faro-db", name: "Faro DB", slug: { current: "faro-db" } };
+  const read = t.mock.fn(queryFixture([first, second]));
+  mockProvider(t, () => assert.fail("The ambiguous match needs clarification first"), null, read,
+    { topic: "project_details", projectTargets: [{ kind: "project", name: "Faro" }] });
+  const response = await streamAgentChat(chatRequest(undefined, { text: "¿Cuál es el stack de Faro?" }));
+  const stream = await response.text();
+  assert.match(stream, /Encontré varias fichas que coinciden/);
+  assert.doesNotMatch(stream, /source-url/);
+  assert.equal(read.mock.callCount(), 3);
+});
+
 test("streaming preserves a published resolution and a version number", async (t) => {
   t.mock.method(console, "info", () => {});
   const portfolio = { _id: "p", _type: "project", name: "Portafolio", slug: { current: "portafolio" }, readyToPublish: true,

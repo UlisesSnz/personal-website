@@ -1,11 +1,18 @@
 import 'server-only';
 
 import { defineQuery, groq } from 'next-sanity';
+import { SUPPORTED_LOCALES } from '@/i18n/config';
+import siteMetadata from '@/utils/siteMetaData';
 import { contentReadyToPublish, hideFromProjects, localizedFilter } from '../public-content-filters';
 
+const sitePaths = ['', '/', ...SUPPORTED_LOCALES.flatMap((locale) => [`/${locale}`, `/${locale}/`])];
+const siteOrigin = new URL(siteMetadata.siteUrl).origin;
+const siteUrls = sitePaths.map((path) => siteOrigin + path);
+
+const publicProject = groq`_type == "project" && ${localizedFilter} && defined(slug.current) &&
+  ${contentReadyToPublish} && !${hideFromProjects}`;
 const PROJECTS_QUERY = defineQuery(groq`*[
-  _type == "project" && ${localizedFilter} && defined(slug.current) &&
-  ${contentReadyToPublish} && !${hideFromProjects}
+  ${publicProject}
 ] | order(date desc, _id asc)[0...5]{
   name,
   "slug": slug.current,
@@ -22,6 +29,25 @@ const publicContent = groq`*[
   (_type != "project" || !${hideFromProjects})
 ]`;
 const contentText = groq`[name, shortDescription, pt::text(description)]`;
+const contentFields = groq`
+  _type,
+  name,
+  "slug": slug.current,
+  shortDescription,
+  "body": pt::text(description),
+  "headings": select(_type == "project" => description[_type == "block" && style in ["h1", "h2", "h3", "h4", "h5", "h6"]][0...60]{
+    "text": pt::text([@])
+  }.text),
+  "tables": select(_type == "project" => description[_type == "portableTable"][0...4]{
+    "rows": table.rows[0...20][].cells
+  })
+`;
+const SITE_PROJECT_QUERY = defineQuery(groq`*[${publicProject} && projectUrl in $siteUrls][0...2]{
+  ${contentFields}
+}`);
+const PROJECT_BY_IDENTIFIER_QUERY = defineQuery(groq`*[
+  ${publicProject} && (lower(name) == $identifier || lower(slug.current) == $identifier)
+][0...2]{${contentFields}}`);
 const contentScores = groq`
   boost([name, shortDescription] match $entity, 2),
   ${contentText} match $entity,
@@ -30,11 +56,7 @@ const contentScores = groq`
   ${contentText} match $alias
 `;
 const rankedContent = groq`[_score > 0] | order(_score desc, date desc, _id asc)[0...6]{
-  _type,
-  name,
-  "slug": slug.current,
-  shortDescription,
-  "body": pt::text(description)
+  ${contentFields}
 }`;
 const HYBRID_CONTENT_QUERY = defineQuery(groq`${publicContent}
   | score(${contentScores}, text::semanticSimilarity($intent)) ${rankedContent}
@@ -96,6 +118,14 @@ async function fetchPublished(query, params, signal) {
 
 export function getPublishedBugProjects(locale, signal) {
   return fetchPublished(PROJECTS_QUERY, { locale }, signal);
+}
+
+export function getPublishedSiteProjectCandidates(locale, signal) {
+  return fetchPublished(SITE_PROJECT_QUERY, { locale, siteUrls }, signal);
+}
+
+export function getPublishedProjectsByIdentifier(locale, identifier, signal) {
+  return fetchPublished(PROJECT_BY_IDENTIFIER_QUERY, { locale, identifier: identifier.trim().toLowerCase() }, signal);
 }
 
 export function getPublishedBugSkills(locale, signal) {

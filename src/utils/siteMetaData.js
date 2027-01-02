@@ -13,4 +13,4 @@ const siteMetadata = {
     locale: 'es-MX',
   }
   
-module.exports = siteMetadata
+export default siteMetadata

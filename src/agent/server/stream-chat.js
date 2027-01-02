@@ -75,7 +75,7 @@ export async function streamAgentChat(request) {
   const source = process.env.NODE_ENV === "development" ? "bug-local" : "bug-production";
   const site = mode === "live" ? createSiteContext(locale, textMessages) : null;
   const modelMessages = await convertToModelMessages(textMessages);
-  const replyInstructions = () => getAgentChatInstructions({ locale, mode, signal: request.signal });
+  const replyInstructions = () => getAgentChatInstructions({ locale, mode, signal: request.signal, topic: site?.topic });
   const siteReply = (finishReason) => {
     if (!site || (finishReason !== "stop" && finishReason !== "tool-calls")) return undefined;
     return site.reply ?? (site.hasContext ? undefined : site.clarification);
@@ -95,7 +95,7 @@ export async function streamAgentChat(request) {
       stopWhen: [isStepCount(3), ({ steps }) => steps.length === 1
         ? site.intent !== "request"
         : !site.hasContext || Boolean(site.reply)],
-      prepareStep: async ({ stepNumber, steps }) => {
+      prepareStep: async ({ stepNumber, steps, responseMessages }) => {
         if (stepNumber === 0) return { temperature: 0 };
         if (stepNumber === 1) {
           return {
@@ -109,6 +109,11 @@ export async function streamAgentChat(request) {
           activeTools: [],
           toolChoice: "none",
           instructions: await replyInstructions(),
+          ...(site.topic === "project_details" ? {
+            temperature: 0,
+            // Routing keeps the conversation. For project facts, earlier claims enter as unverified context.
+            messages: [...modelMessages.slice(-1), ...responseMessages],
+          } : {}),
         };
       },
     }),
