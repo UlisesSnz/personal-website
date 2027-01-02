@@ -312,6 +312,91 @@ test("acknowledgments use a short tailored reply and fall back when it contains 
   assert.equal(network.mock.callCount(), 3);
 });
 
+test("greetings and social check-ins use Bug's answer instead of restarting the chat", async (t) => {
+  t.mock.method(console, "info", () => {});
+  process.env.ENGLISH_ENABLED = "true";
+  const history = [
+    { id: "question", role: "user", parts: [{ type: "text", text: "¿Qué stack usa este sitio?" }] },
+    { id: "answer", role: "assistant", parts: [{ type: "text", text: "El sitio usa Next.js y Sanity." }] },
+  ];
+  const turns = [
+    { locale: "es", text: "Cómo estás?", reply: "¡Estoy bien, gracias! ¿Y tú?", expected: /¡Estoy bien, gracias! ¿Y tú\?/ },
+    { locale: "es", text: "Hola, Bug", reply: "¡Hola, qué gusto leerte!", expected: /¡Hola, qué gusto leerte!/ },
+    { locale: "en", text: "How are you doing?", reply: "I'm doing well, thanks for asking!", expected: /I'm doing well, thanks for asking!/ },
+    { locale: "es", text: "Del 1 al 10, ¿cómo te sientes, Bug?", request: "Del 1 al 10, ¿cómo te sientes, Bug?", reply: "Me siento de 7 sobre 10, ¿y tú?", expected: /Me siento de 7 sobre 10/ },
+    { locale: "en", text: "How are you on a scale from 1 to 10?", request: "How are you on a scale from 1 to 10?", reply: "I'm an 8 out of 10, thanks!", expected: /I'm an 8 out of 10/ },
+    { locale: "es", text: "Qué onda, Bug", reply: "Ve a https://example.com", expected: /¡Hola! Qué gusto leerte\./ },
+    { locale: "es", text: "¿Qué tal?", request: "¿Cómo se construyó el sitio?", reply: "Texto de una pregunta distinta.", expected: /¿Qué te gustaría saber sobre el sitio\?/ },
+  ];
+  const network = mockProvider(t, () => assert.fail("A social reply uses one model call"), null,
+    () => assert.fail("A social reply needs no content lookup"), () => assert.fail("A social reply needs no routing"),
+    (text) => {
+      const { request = "", reply } = turns.find((turn) => turn.text === text);
+      return { intent: "greet", request, reply };
+    });
+
+  for (const { locale, text, expected } of turns) {
+    const stream = await (await streamAgentChat(chatRequest(undefined, { locale, text, history }))).text();
+    assert.match(stream, expected);
+    assert.match(stream, /"finishReason":"stop"/);
+    assert.doesNotMatch(stream, /Soy Bug|I'm Bug|Texto de una pregunta distinta|example\.com|source-url|Sanity/);
+  }
+  assert.equal(network.mock.callCount(), turns.length);
+});
+
+test("a check-in and a substantive request both receive an answer in either order", async (t) => {
+  t.mock.method(console, "info", () => {});
+  process.env.ENGLISH_ENABLED = "true";
+  const esProject = { _id: "site-es", _type: "project", language: "es", name: "Portafolio",
+    slug: { current: "portafolio" }, projectUrl: "https://ulisessanchez.me/", indexPage: true,
+    shortDescription: "El sitio usa Sanity." };
+  const enProject = { ...esProject, _id: "site-en", language: "en", name: "Portfolio", slug: { current: "portfolio" } };
+  const turns = [
+    {
+      locale: "es", text: "¿Cómo estás, Bug? ¿Qué stack usa este sitio?", request: "¿Qué stack usa este sitio?",
+      socialRequest: "¿Cómo estás, Bug?", reply: "Muy bien, gracias.", source: "/es/projects/portafolio",
+    },
+    {
+      locale: "en", text: "What is the site's stack? By the way, how are you doing?", request: "What is the site's stack?",
+      socialRequest: "how are you doing?", reply: "I'm doing well, thanks.", source: "/en/projects/portfolio",
+    },
+    {
+      locale: "es", text: "¿Dónde puedo contactar a Ulises? Por cierto, ¿cómo te va?", request: "¿Dónde puedo contactar a Ulises?",
+      socialRequest: "¿cómo te va?", reply: "Aquí ando bien.", source: "/es/contact",
+    },
+    {
+      locale: "en", text: "What technologies does this site use?", request: "What technologies does this site use?",
+      socialRequest: "How are you doing?", reply: "This invented check-in should be ignored.", source: "/en/projects/portfolio", invalidSocial: true,
+    },
+  ];
+  const read = t.mock.fn(queryFixture([esProject, enProject]));
+  const generate = t.mock.fn(async (request) => {
+    const { messages } = await request.json();
+    const current = turns.find((turn) => turn.request === messages.findLast(({ role }) => role === "user").content);
+    assert.equal(messages[0].content.includes("will show the brief answer"), !current.invalidSocial);
+    if (!current.invalidSocial) {
+      assert.ok(!messages.some(({ tool_call_id }) => tool_call_id === "turn-test"));
+      assert.doesNotMatch(JSON.stringify(messages), new RegExp(RegExp.escape(current.reply)));
+    }
+    return modelReply(modelChunk({ content: "Sanity is the CMS." }, "stop"));
+  });
+  mockProvider(t, generate, null, read, (messages) =>
+    messages.at(-1).content === turns[2].text ? "contact" : { topic: "project_details", projectTargets: [{ kind: "site" }] },
+  (text) => {
+    const { request, socialRequest, reply } = turns.find((turn) => turn.text === text);
+    return { intent: "request", request, socialRequest, reply };
+  });
+
+  for (const { locale, text, reply, source, invalidSocial } of turns) {
+    const stream = await (await streamAgentChat(chatRequest(undefined, { locale, text }))).text();
+    assert.ok(stream.includes(`"url":"${source}"`));
+    assert.equal(stream.split(reply).length - 1, invalidSocial ? 0 : 1);
+    assert.match(stream, source === "/es/contact" ? /correo público/ : /Sanity is the CMS/);
+  }
+  assert.equal(read.mock.callCount(), 3);
+  assert.equal(generate.mock.callCount(), 3);
+});
+
 test("a declined recommendation and an acknowledgment leave a new contact request in control", async (t) => {
   t.mock.method(console, "info", () => {});
   const readContent = t.mock.fn(() => assert.fail("Contact requires no Sanity lookup"));

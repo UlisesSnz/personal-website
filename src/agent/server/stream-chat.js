@@ -75,10 +75,16 @@ export async function streamAgentChat(request) {
   const source = process.env.NODE_ENV === "development" ? "bug-local" : "bug-production";
   const site = mode === "live" ? createSiteContext(locale, textMessages) : null;
   const modelMessages = await convertToModelMessages(textMessages);
-  const replyInstructions = () => getAgentChatInstructions({ locale, mode, signal: request.signal, topic: site?.topic });
+  const replyInstructions = async () => {
+    const instructions = await getAgentChatInstructions({ locale, mode, signal: request.signal, topic: site?.topic });
+    return site?.checkInReply
+      ? `${instructions}\n\nThe chat will show the brief answer to the visitor's social check-in separately. Answer the substantive request only.`
+      : instructions;
+  };
   const siteReply = (finishReason) => {
     if (!site || (finishReason !== "stop" && finishReason !== "tool-calls")) return undefined;
-    return site.reply ?? (site.hasContext ? undefined : site.clarification);
+    const reply = site.reply ?? (site.hasContext ? undefined : site.clarification);
+    return reply && site.checkInReply ? `${reply}\n\n${site.checkInReply}` : reply;
   };
   const result = streamText({
     model: await getAgentChatModel({ mode, locale }),
@@ -105,15 +111,20 @@ export async function streamAgentChat(request) {
             temperature: 0,
           };
         }
+        const projectAnswer = site.topic === "project_details";
+        const finalMessages = site.checkInReply
+          ? [
+              ...(projectAnswer ? [] : modelMessages.slice(0, -1)),
+              { role: "user", content: site.request },
+              ...steps.at(-1).response.messages,
+            ]
+          : projectAnswer ? [...modelMessages.slice(-1), ...responseMessages] : undefined;
         return {
           activeTools: [],
           toolChoice: "none",
           instructions: await replyInstructions(),
-          ...(site.topic === "project_details" ? {
-            temperature: 0,
-            // Routing keeps the conversation. For project facts, earlier claims enter as unverified context.
-            messages: [...modelMessages.slice(-1), ...responseMessages],
-          } : {}),
+          ...(projectAnswer ? { temperature: 0 } : {}),
+          ...(finalMessages ? { messages: finalMessages } : {}),
         };
       },
     }),
@@ -147,6 +158,7 @@ export async function streamAgentChat(request) {
   });
 
   let step = 0;
+  let streamedAnswer = false;
   const prose = new Map();
   const missingYear = locale === "es" ? "un año sin confirmar" : "an unverified year";
   const stream = toUIMessageStream({
@@ -170,7 +182,10 @@ export async function streamAgentChat(request) {
             || numericUnit.test(raw.slice(index + value.length))) return value;
           return missingYear;
         }).slice(state.previous.length);
-        if (delta) controller.enqueue({ type: "text-delta", id: part.id, delta });
+        if (delta) {
+          if (delta.trim()) streamedAnswer = true;
+          controller.enqueue({ type: "text-delta", id: part.id, delta });
+        }
         if (part.type === "text-delta") {
           prose.set(part.id, { trailing, previous: (state.previous + complete).slice(-100) });
           return;
@@ -180,7 +195,9 @@ export async function streamAgentChat(request) {
       if (part.type === "finish-step") step++;
       if (part.type === "finish") {
         const reply = siteReply(part.finishReason);
-        const supplement = part.finishReason === "stop" ? site?.supplement : undefined;
+        const supplement = part.finishReason === "stop"
+          ? [site?.supplement, streamedAnswer ? site?.checkInReply : undefined].filter(Boolean).join("\n\n")
+          : "";
         if (reply || supplement) {
           const id = "site-reply";
           controller.enqueue({ type: "text-start", id });

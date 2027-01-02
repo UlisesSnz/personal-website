@@ -55,7 +55,7 @@ const constructionSearch = {
 const directReplies = {
   es: {
     acknowledge: "¡De acuerdo! Aquí estoy si necesitas algo más.",
-    greet: "¡Hola! Soy Bug. ¿Qué te gustaría saber sobre Ulises o el sitio?",
+    greet: "¡Hola! Qué gusto leerte.",
     time_on_site: "No tengo una fecha confirmada de cuándo llegué al sitio.",
     clarification_needed: "¿Qué te gustaría saber sobre el sitio?",
     review_clarification_needed: "¿Qué afirmación quieres que revise?",
@@ -70,7 +70,7 @@ const directReplies = {
   },
   en: {
     acknowledge: "Got it! I'm here if you need anything else.",
-    greet: "Hi! I'm Bug. What would you like to know about Ulises or the site?",
+    greet: "Hi! Good to hear from you.",
     time_on_site: "I don't have a confirmed date for when I joined the site.",
     clarification_needed: "What would you like to know about the site?",
     review_clarification_needed: "Which claim would you like me to check?",
@@ -578,9 +578,12 @@ function validProjectTargets(value) {
       : target.kind === "project" && typeof target.name === "string" && target.name.length <= 120 && Boolean(projectName(target.name))));
 }
 
-function courtesyReply(value) {
-  return typeof value === "string" && value.length <= 150 && !/[\n\r<>\[\]?¿\p{N}]|https?:|www\./iu.test(value)
-    ? value.trim() : "";
+function socialReply(value, intent) {
+  if (!["acknowledge", "greet"].includes(intent) || typeof value !== "string" || value.length > 150
+    || /[\n\r<>\[\]]|https?:|www\./iu.test(value)) return "";
+  if (intent === "acknowledge" && /[?¿\p{N}]/u.test(value)) return "";
+  if (intent === "greet" && /\b(?:18|19|20|21)\d{2}\b/u.test(value)) return "";
+  return value.trim();
 }
 
 function requestText(value) {
@@ -657,6 +660,11 @@ export function createSiteContext(locale, messages) {
   const previousAssistant = messages.slice(0, -1).findLast(({ role }) => role === "assistant")?.parts[0].text;
   const wantsFollowUpQuestions = asksForFollowUpQuestions(currentText);
   const getDecision = () => decisions.length === 1 ? decisions[0] : undefined;
+  const isCurrentSpan = (value) => {
+    if (typeof value !== "string" || value.length > MAX_CHAT_MESSAGE_LENGTH) return false;
+    const phrase = requestText(value);
+    return Boolean(phrase) && new RegExp(`(?<![\\p{L}\\p{N}])${RegExp.escape(phrase)}(?![\\p{L}\\p{N}])`, "u").test(currentText);
+  };
   const matchesRequest = (value) => {
     const decision = getDecision();
     return decision?.intent === "request" && typeof value === "string" && value.length <= MAX_CHAT_MESSAGE_LENGTH
@@ -692,28 +700,30 @@ export function createSiteContext(locale, messages) {
       type: "object",
       properties: {
         intent: { type: "string", enum: intents },
-        request: { type: "string", maxLength: MAX_CHAT_MESSAGE_LENGTH, description: "Verbatim span of the visitor's request. Empty for other intents." },
-        reply: { type: "string", maxLength: 150, description: "Only for acknowledge: one short reply in the chat language adapted to the visitor's wording; no facts, links or questions." },
+        request: { type: "string", maxLength: MAX_CHAT_MESSAGE_LENGTH, description: "The verbatim substantive request. For greet, empty or the visitor's verbatim greeting or check-in. Empty for other intents." },
+        socialRequest: { type: "string", maxLength: MAX_CHAT_MESSAGE_LENGTH, description: "For a request that also includes a social check-in about Bug, copy that check-in verbatim here, separately from the substantive request." },
+        reply: { type: "string", maxLength: 150, description: "A short natural reply for greet, acknowledge, or the check-in in socialRequest on a mixed turn. Answer a requested scale directly. Use the chat language. Empty when no social reply applies." },
         verify: { type: "boolean", description: "For a request that challenges a factual answer or asks where an earlier claim came from." },
       },
-      required: ["intent", "request"],
+      required: ["intent", "request", "reply"],
       additionalProperties: false,
     }, {
       validate(value) {
-        if (!hasOnlyFields(value, ["intent", "request", "reply", "verify"]) || !intents.includes(value.intent)
+        if (!hasOnlyFields(value, ["intent", "request", "socialRequest", "reply", "verify"]) || !intents.includes(value.intent)
           || typeof value.request !== "string" || value.request.length > MAX_CHAT_MESSAGE_LENGTH
           || (value.verify !== undefined && typeof value.verify !== "boolean")) {
           return invalidInput("Invalid visitor intent.");
         }
 
-        const request = normalizedText(value.request);
-        const phrase = requestText(request);
-        const isQuoted = phrase && new RegExp(`(?<![\\p{L}\\p{N}])${RegExp.escape(phrase)}(?![\\p{L}\\p{N}])`, "u").test(currentText);
-        if (value.intent === "request" ? !isQuoted : value.request !== "") {
+        const hasRequest = value.intent === "request";
+        const canQuote = hasRequest || value.intent === "greet";
+        if ((hasRequest || value.request !== "") && (!canQuote || !isCurrentSpan(value.request))) {
           return invalidInput("The request must come from the current message.");
         }
-        const reply = value.intent === "acknowledge" ? courtesyReply(value.reply) : "";
-        const verify = value.intent === "request" && (value.verify || asksToReviewAnswer(request) || refersToEarlierClaim(request));
+        const request = hasRequest ? normalizedText(value.request) : "";
+        const hasCheckIn = hasRequest && isCurrentSpan(value.socialRequest) && !requestText(value.socialRequest).includes(requestText(request));
+        const reply = socialReply(value.reply, hasCheckIn ? "greet" : value.intent);
+        const verify = hasRequest && (value.verify || asksToReviewAnswer(request) || refersToEarlierClaim(request));
         return { success: true, value: { intent: value.intent, request, ...(reply ? { reply } : {}), ...(verify ? { verify } : {}) } };
       },
     }),
@@ -894,10 +904,15 @@ export function createSiteContext(locale, messages) {
     dateTool,
     sources,
     get intent() { return getDecision()?.intent; },
+    get request() { return getDecision()?.request; },
     get requestsDates() { return getDecision()?.intent === "request" && asksForDate(currentTurn); },
     get hasContext() { return results.size === 1; },
     get topic() { return results.values().next().value?.topic; },
     get supplement() { return results.values().next().value?.supplement; },
+    get checkInReply() {
+      const decision = getDecision();
+      return decision?.intent === "request" ? decision.reply : undefined;
+    },
     clarification: directReplies[locale].clarification_needed,
     get recommendations() { return [...recommendations.values()].slice(0, 3); },
     get reply() {
